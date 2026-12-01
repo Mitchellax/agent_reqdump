@@ -1,0 +1,106 @@
+---
+name: reqdump
+description: Rebuild the model requests behind a DeepSeek Harness (DSH) session — the last N turns or one exact step — and emit the provider-neutral request plus a replayable wire body (Anthropic Messages or OpenAI Chat Completions) with curl, PowerShell, and python snippets. Use when diagnosing model-service quality anomalies (精度异常/输出异常/效果变差), reproducing a bad model output outside the harness, comparing a served model against a reference deployment, or handing the exact request body to the inference team.
+whenToUse: The user mentions 精度异常, 输出异常, 复现请求, 回放, 请求体, payload, 提取 session, 模型服务问题排查, or asks what DSH "actually sent" to the model.
+---
+
+# reqdump — extract what the harness really sent
+
+## Purpose
+
+DSH never stores the HTTP body it sends to a model. It stores something better: an
+append-only session log that **provably reconstructs every model-visible input**
+(`request/header` for config + tool schemas, surface events for messages). This skill
+turns that log into (1) the provider-neutral request and (2) a wire body you can replay
+against the model service, so a quality anomaly can be attributed to the model service
+rather than to the harness's prompt, context, or tool results.
+
+Output is written under `./reqdump-out/<session>/` (or `--out`). Treat every file as
+**secret-grade**: it contains the full system prompt, user data, and tool output.
+
+## Quick start
+
+Run from the repo, or via the installed skill shim (paths below assume the shim):
+
+```sh
+node scripts/reqdump.mjs sessions                      # list sessions (newest first)
+node scripts/reqdump.mjs extract --last 3              # last 3 turns of the current/newest session
+node scripts/reqdump.mjs extract --steps 2 --out D:\tmp\req   # last 2 model calls only
+node scripts/reqdump.mjs extract --turn 7 --step 3     # one exact step
+node scripts/reqdump.mjs extract --session 89fd1135 --kind all --format summary
+```
+
+Defaults: the session is `$DSH_SESSION_ID` when running inside DSH, else the newest
+log under `$DSH_HOME/sessions` (default `~/.dsh/sessions`). `--path <file>` loads a
+`session[.vN].jsonl[.zstd]` directly; `--zip <file>` loads a DSH `/export` ZIP.
+
+Each extracted step produces:
+
+| File | Content |
+|---|---|
+| `turn-K.step-S.json` | Full record: route, config, tools, messages, response/usage, fidelity notes, `wire` |
+| `turn-K.step-S.body.json` | The wire body only (what to POST) |
+| `turn-K.step-S.curl.sh` / `.replay.ps1` / `.replay.py` | Replay snippets; credentials are `$ENV_NAME` placeholders |
+| `index.json` | Summary of the run, source path, warnings |
+
+`reqdump show <record.json> --as summary|body|curl|pwsh|python` prints one view.
+
+## Choosing the target step
+
+- One agent **step** = one model call. A **turn** is one user message and all the steps
+  it triggered; agent turns often have 20–60 steps, so `--last 1` can still be large.
+  Prefer `--turn T --step S` once you know the suspicious step, or `--steps N`.
+- The summary table lists `finish`, `in/out tok`, and `request time` per step — use them
+  to find the step whose output was wrong (a tool call with bad arguments, a wrong
+  answer, a refusal, an `error:CODE` failure).
+- Retries: a step with N failed attempts still has **one** request (retries re-send the
+  same input); `response.attempts` lists the failures.
+- `--kind all` also emits auxiliary calls: `title` (session title generation, logged in
+  full), `compaction` (metadata only — the summarizer prompt is not logged), `web-search`
+  (body logged verbatim by the DeepSeek search plugin).
+
+## Reading fidelity
+
+Every record carries `fidelity.level`:
+
+- `logical` (always, exact): the provider-neutral request DSH guarantees is
+  reconstructable. Trust it for "what did the model see".
+- `wire-ported`: the HTTP body rebuilt by porting the DSH adapter code
+  (`@deepseek-ai/dsh-llm-deepseek` → Anthropic Messages; `dsh-llm-pi-ai` + pi-ai 1.3.0 →
+  OpenAI Chat Completions). `fidelity.exact: false` means a listed `notes` item changes
+  model-visible content (images/files replaced by placeholders, an unsupported thinking
+  format); `fidelity.info` lists confirmations that match DSH (reasoning omitted without a
+  replay signature, no `max_tokens`, model-hidden DSH fields left out).
+- `captured`: the plugin logged the body verbatim (web search only).
+- `metadata`: route/usage only (compaction).
+
+Wire protocol selection: the response's replay state reports the protocol actually used;
+otherwise the DSH profile (`~/.dsh/profiles/<profile>/cordis.patch.yml`) supplies the
+route's `api`, `baseURL`, `models`, and `compat`. Pass `--wire openai-chat|anthropic-messages`
+or `--base-url` to override. `--no-stream` sets `stream:false` for easier diffing.
+
+## Handing off to the inference team
+
+1. `extract --turn T --step S --no-stream --out <dir>`.
+2. Ship `turn-T.step-S.body.json` + the `.replay.py` (edit `URL`/`HEADERS` to point at the
+   suspect endpoint and a reference endpoint). Run both N times; compare outputs.
+3. Include `index.json` (model, usage, timings) and the step's `response.content` from the
+   record so the team sees the original output and token counts.
+4. For a vLLM/serving-side diff, keep `temperature`/`reasoning_effort` as sent; a request
+   with no sampling fields in the body means the harness sent none.
+
+Never paste `body.json` into chat or commit it. Reference the files by path.
+
+## Limits
+
+- Images and file attachments are not reconstructable from the log (bytes live in the
+  attachment store); their placeholders are marked in `fidelity.notes`.
+- pi-ai provider-specific fields (`prompt_cache_key`, `chat_template_kwargs`, strict
+  tools) are reproduced only when the route's `compat` declares them.
+- `openai-responses` and other pi-ai protocols have no wire port yet; use the logical
+  request (`--wire none` keeps the record without `wire`).
+- Older logs: v4 and v3 are exact; v0–v2 are read best-effort (system prompt comes from
+  `request/header.header.system`, flat tool results are normalized).
+
+See `references/dsh-session-log.md` for the on-disk format and `references/faq.md` for
+common questions.

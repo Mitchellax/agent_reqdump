@@ -1,0 +1,35 @@
+# FAQ
+
+**Which step should I replay?**
+The one whose `response` is wrong. The summary table shows `finish` and token counts per
+step; open `turn-K.step-S.json` and read `response.content` to confirm. For a bad tool call,
+that is the step with `finish: tool-calls` whose `tool-call` arguments are wrong.
+
+**Is the logical request really what the model saw?**
+Yes for text. DSH's contract is "Model-visible ⟺ logged": the loop builds every request
+from the log and cannot rewrite it. The only model-visible transformations not reproduced
+are image/file projections (marked in `fidelity.notes`).
+
+**Why does the OpenAI body have no `max_tokens`?**
+Because the harness sent none: the pi-ai adapter forwards `maxTokens` only when the request
+carries one, and the agent loop leaves it unset unless the model entry declares a cap.
+
+**Why is `reasoning_content` missing on some assistant messages?**
+pi-ai replays reasoning only when the response carried a replay signature
+(`replayState.blocks[].thinkingSignature === 'reasoning_content'`). Messages without one were
+sent without reasoning by DSH too.
+
+**The URL is null / the provider is not in my profile.**
+Run where `$DSH_HOME/profiles/$DSH_PROFILE/cordis.patch.yml` is readable, or pass
+`--base-url`. For DeepSeek-official routes the default is `https://api.deepseek.com/anthropic`.
+
+**Can I replay against vLLM directly?**
+Yes. Point `URL` in `.replay.py` at `/v1/chat/completions` (or `/anthropic/v1/messages` for
+the Messages port) and set `HEADERS['authorization']` to any placeholder the server accepts.
+Keep `stream: true` if the anomaly is streaming-related; otherwise `--no-stream`.
+
+**How do I extract a session from another machine?**
+In DSH run `/export`, copy the ZIP, then `reqdump extract --zip dsh-session-<id>.zip`.
+
+**Does this read credentials?**
+No. `apiKeyEnv` names become `$PLACEHOLDER`s; `.credentials.yaml` is never opened.

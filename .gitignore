@@ -1,0 +1,18 @@
+# Node
+node_modules/
+*.log
+
+# Never commit real session material: prompts, transcripts, credentials
+reqdump-out/
+out/
+*.session.jsonl
+*.session.jsonl.zstd
+dsh-session-*.zip
+test/fixtures/real/
+.env
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
