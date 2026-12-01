@@ -26,7 +26,7 @@ const modelEntry = (route, model) => route.models.find((m) => m && m.id === mode
  * Build the wire request for a conversation record.
  * @returns {{ wire?: object, reason?: string }} `wire` is `{ api, url, headers, body, fidelity, adapter, protocol }`.
  */
-export function buildWire(record, { profile, route, baseUrl, stream = true, protocol, keyPlaceholder, systemRole } = {}) {
+export function buildWire(record, { profile, route, baseUrl, stream = true, protocol, keyPlaceholder, systemRole, attachments } = {}) {
   if (record.kind !== 'conversation') return { reason: 'only conversation requests have a wire form' };
   const provider = record.route?.provider;
   const r = route ?? (profile ? routeFor(profile, provider) : null);
@@ -48,6 +48,7 @@ export function buildWire(record, { profile, route, baseUrl, stream = true, prot
       thinkingDisabled: r?.thinking === 'disabled',
       accountRoute: r?.account === true,
       keyPlaceholder: key,
+      attachments,
       stream,
     });
     wire.adapter = 'deepseek';
@@ -79,6 +80,7 @@ export function buildWire(record, { profile, route, baseUrl, stream = true, prot
     defaultReasoningEffort: typeof r?.reasoning === 'string' ? r.reasoning : null,
     keyPlaceholder: key,
     instructionRole: systemRole,
+    attachments,
     stream,
   });
   wire.adapter = r?.adapter ?? 'pi-ai';

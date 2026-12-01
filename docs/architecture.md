@@ -10,6 +10,9 @@
 | `wire-ported` | 具体 API 风格的 HTTP body + headers + URL（Anthropic Messages / OpenAI Chat Completions） | 移植 harness 的 adapter 序列化代码 | 高；`fidelity.notes` 列出每一处偏差（图片/文件占位、无 replay 签名的 reasoning 省略、harness 私有元数据字段省略） | 每个 adapter / API 风格一个移植 |
 | `captured` | 真实 HTTP body 字节 | 代理录制、插件逐字记录（DSH web-search 插件）、网关日志 | 字节级 | harness 无关，但需要事前接入 |
 
+`wire-ported` 的图片保真度取决于来源：磁盘日志只有附件引用（→ DSH 句柄文本）；
+导入的 `/export` ZIP 带附件字节（→ base64 嵌入，与 adapter 的 inline 回退一致）。
+
 诊断"模型服务精度异常"的典型路径：`logical` 确认 harness 发了什么 → `wire-ported`
 生成可回放 body → 对比可疑服务与参考服务的输出。需要字节级证据（如怀疑网关改写）时
 走 `captured`。
@@ -63,21 +66,34 @@
 src/
   zstd-frames.mjs        多帧 zstd 解码（Node 原生 zstd 逐帧）
   zip.mjs                /export ZIP 读取（store + deflate）
+  store.mjs              导入 store：ZIP / JSONL / 目录 → ~/.agent_reqdump/imports/<id>/（原样存档 + import.json 索引）、附件解析
   dsh/
     locate.mjs           ~/.dsh/sessions 布局、按 id/cwd/最新定位
     log.mjs              JSONL / zstd / ZIP → { header, events, warnings }
     surface.mjs          surface 投影（append / 位置 replace）、消息归一化、stream 结果
-    extract.mjs          step 切分 → CIR 记录；selectRecords
+    extract.mjs          scanSession（step 描述符）→ recordForStep（按需物化 CIR）；selectRecords
     profile.mjs          cordis.patch.yml 子集解析 → route
   wire/
+    handles.mjs              DSH 图片/文件句柄文本（移植 dsh-llm content.ts）
     anthropic-messages.mjs   移植 dsh-llm-deepseek serialize.ts
     openai-chat.mjs          移植 dsh-llm-pi-ai context.ts + pi-ai openai-completions.js
     index.mjs                协议选择、endpoint 拼接
     replay.mjs               curl / PowerShell / python 片段
-  cli.mjs                sessions | extract | show
+  cli.mjs                sessions | import | extract | show
   index.mjs              公共 API
-skills/agent_reqdump/          SKILL.md + shim + references（DSH / Claude Code / Codex 均可发现的 skill 目录）
+skills/agent_reqdump/   SKILL.md + shim + references（DSH / Claude Code / Codex 均可发现的 skill 目录）
 ```
+
+导入 store 布局（`$AGENT_REQDUMP_STORE`，默认 `~/.agent_reqdump/imports`）：
+
+```
+<store>/<session-id>/
+  dsh-session.zip        /export 原包，字节不变（或 session.vN.jsonl[.zstd]）
+  import.json            来源路径/大小/mtime、每个日志（根 + subagents/*）的 turns/steps、附件计数
+```
+
+`--session <id>` 先查磁盘 session，再查 store（含子 agent）；导入包里的 `media/<id>.<ext>`
+按 attachmentId 的 sha256 匹配，供 wire 层嵌入。
 
 依赖：**零运行时依赖**，Node ≥ 22.15（原生 zstd）。
 
@@ -129,7 +145,8 @@ export function extractRequests(source) {
 
 ## 6. 已知局限
 
-- 图片/文件：日志只存 durable 引用，wire 字节不可重建；body 中以占位文本代替并标注。
+- 图片/文件：磁盘日志只存 durable 引用，wire 中为 DSH 的句柄文本；导入 `/export` ZIP 后
+  图片以 base64 嵌入（请求预览尺寸用附件源尺寸近似，harness 可能按路由重缩放/重编码）。
 - pi-ai 的 provider 专属字段（`prompt_cache_key`、`chat_template_kwargs`、strict tools、
   `reasoning_details`）仅在 route 的 `compat` 声明时复现。
 - `openai-responses` / Gemini / Bedrock 等 pi-ai 协议暂无 wire 移植。

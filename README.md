@@ -36,15 +36,19 @@ New-Item -ItemType Junction -Path "$env:USERPROFILE\.agents\skills\agent_reqdump
 ## 使用
 
 ```sh
-node src/cli.mjs sessions                                   # 列出 session（最新在前）
+node src/cli.mjs sessions                                   # 列出 session：磁盘上的 + 已导入的（最新在前）
+node src/cli.mjs import "C:\Users\me\Downloads\dsh-session-xxxx.zip"   # 导入下载好的 session（也可以传目录）
+node src/cli.mjs extract --session 84cd9a4b --turn 81 --last-step --no-stream   # 导入后按 id 取，根 session 和子 agent 都行
 node src/cli.mjs extract --last 3                           # 当前/最新 session 的最后 3 轮 → ./agent_reqdump-out/
-node src/cli.mjs extract --turn 81 --last-step --no-stream  # 某一轮的最后一次模型调用（大 session 也是毫秒级）
 node src/cli.mjs extract --steps 2 --no-stream --out D:\tmp # 最后 2 次模型调用，stream:false
 node src/cli.mjs extract --turn 7 --step 3                  # 精确定位一个 step
 node src/cli.mjs extract --session 89fd1135 --kind all --format summary
-node src/cli.mjs extract --zip dsh-session-xxxx.zip         # GUI /export 下载的 ZIP
+node src/cli.mjs extract "C:\Users\me\Downloads" --turn 81 --last-step   # 目录/ZIP 直接用，不导入
 node src/cli.mjs show agent_reqdump-out/<id>/turn-7.step-3.json --as body
 ```
+
+导入的 session 原样保存在 `~/.agent_reqdump/imports/<id>/`（`dsh-session.zip` + `import.json` 索引），
+重复导入同一文件是 no-op。导入包里的附件会用到 wire body：图片以 base64 嵌入，而不只是句柄文本。
 
 性能：扫描一个 1653 步、30 MB 的日志约 5 ms，只有选中的 step 会被物化（~1 ms/步），
 耗时主要是解码本身（~0.3 s）。详见 docs/architecture.md §5。

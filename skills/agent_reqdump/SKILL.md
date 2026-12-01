@@ -23,14 +23,23 @@ Output is written under `./agent_reqdump-out/<session>/` (or `--out`). Treat eve
 Run from the repo, or via the installed skill shim (paths below assume the shim):
 
 ```sh
-node scripts/agent_reqdump.mjs sessions                      # list sessions (newest first)
+node scripts/agent_reqdump.mjs sessions                      # list sessions (on disk + imported, newest first)
+node scripts/agent_reqdump.mjs import "C:\Users\me\Downloads\dsh-session-xxxx.zip"   # downloaded session -> local store
 node scripts/agent_reqdump.mjs extract --last 3              # last 3 turns of the current/newest session
 node scripts/agent_reqdump.mjs extract --turn 81 --last-step --no-stream --out D:\tmp\req   # the last model call of one turn
 node scripts/agent_reqdump.mjs extract --steps 2             # last 2 model calls only
 node scripts/agent_reqdump.mjs extract --turn 7 --step 3     # one exact step
 node scripts/agent_reqdump.mjs extract --session 89fd1135 --kind all --format summary
-node scripts/agent_reqdump.mjs extract --zip dsh-session-xxxx.zip --turn 81 --last-step     # a /export archive
+node scripts/agent_reqdump.mjs extract "C:\Users\me\Downloads\dsh-session-xxxx.zip" --turn 81 --last-step   # a ZIP without importing it
 ```
+
+**Downloaded sessions** (`/export` → `dsh-session-<id>.zip`): `import` keeps the archive
+byte-for-byte under `~/.agent_reqdump/imports/<id>/` with an index (root + subagent logs,
+attachment counts); afterwards `--session <id>` works for the root or any subagent and the
+archive's images are embedded into wire bodies. A directory (e.g. `~/Downloads`) imports
+every `dsh-session-*.zip` / `session*.jsonl*` inside; re-importing an unchanged file is a
+no-op. Passing the ZIP (or a directory) directly to `extract` also works and picks the
+newest file — use `import` when you will come back to the session or need attachments.
 
 Large sessions are fine: scanning a 1653-step log takes milliseconds and only the selected
 steps are materialized, so always prefer `--turn/--step/--last-step/--steps` over `--last N`
@@ -102,8 +111,10 @@ Never paste `body.json` into chat or commit it. Reference the files by path.
 
 ## Limits
 
-- Images and file attachments are not reconstructable from the log (bytes live in the
-  attachment store); their placeholders are marked in `fidelity.notes`.
+- On-disk logs carry images and files as durable references only: images become DSH's
+  handle text (`fidelity.notes` says so). **Import the `/export` ZIP** to embed the
+  attachment bytes (base64) — request-preview dimensions are then the attachment's source
+  dimensions, and the harness may have resized/re-encoded for the route.
 - pi-ai provider-specific fields (`prompt_cache_key`, `chat_template_kwargs`, strict
   tools) are reproduced only when the route's `compat` declares them.
 - `openai-responses` and other pi-ai protocols have no wire port yet; use the logical

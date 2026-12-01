@@ -1,7 +1,9 @@
 // DeepSeek Messages wire serializer: a faithful port of
-// @deepseek-ai/dsh-llm-deepseek src/serialize.ts (0.2.2-rc.3) over a agent_reqdump
-// logical request. Images and files become placeholders because their wire
-// form is resolved at request time; everything else follows the adapter.
+// @deepseek-ai/dsh-llm-deepseek src/serialize.ts (0.2.2-rc.3) over a logical
+// request. Images embed the imported attachment bytes when an `attachments`
+// resolver is supplied; otherwise they degrade to DSH's own handle text.
+
+import { fileHandleText, offloadedImageText, requestImageHandleText } from './handles.mjs';
 
 const DEFAULT_MAX_TOKENS = 256000;
 const DEFAULT_EFFORT = 'high';
@@ -45,19 +47,24 @@ function assistantBlocks(node, notes) {
   });
 }
 
-function inputBlocks(blocks, notes) {
+function inputBlocks(blocks, ctx) {
   return (blocks ?? []).flatMap((block) => {
     if (block.type === 'text') return block.text ? [{ type: 'text', text: block.text }] : [];
     if (block.type === 'reasoning' || block.type === 'tool-call') return [];
     if (block.type === 'image') {
-      notes.push(`image ${block.attachment?.attachmentId ?? '?'} sent as placeholder; the adapter uploads a Files id or inlines base64`);
-      return [{ type: 'text', text: `[image attachment ${block.attachment?.attachmentId ?? '?'} omitted: bytes are not in the session log]` }];
+      const ref = block.attachment ?? {};
+      if (block.offloaded === true) return [{ type: 'text', text: offloadedImageText(ref) }];
+      const handle = { type: 'text', text: requestImageHandleText(ref, { width: ref.width, height: ref.height }) };
+      const image = ctx.attachments?.image(ref);
+      if (!image) {
+        ctx.notes.push(`image ${ref.attachmentId ?? '?'} sent as handle text only; its bytes are not in the log (import the /export ZIP to embed it)`);
+        return [handle];
+      }
+      ctx.info.push('images embedded from the imported attachments as inline base64 (the adapter prefers Files API ids); request-preview dimensions are the attachment source dimensions');
+      return [handle, { type: 'image', source: { type: 'base64', media_type: image.mediaType, data: Buffer.from(image.data).toString('base64') } }];
     }
-    if (block.type === 'file') {
-      notes.push(`file ${block.attachment?.attachmentId ?? '?'} sent as placeholder; DSH projects it to handle text naming the saved read-only path`);
-      return [{ type: 'text', text: `[file attachment ${block.attachment?.attachmentId ?? '?'} omitted]` }];
-    }
-    notes.push(`content block "${block.type}" cannot be represented; dropped`);
+    if (block.type === 'file') return [{ type: 'text', text: fileHandleText(block.attachment ?? {}) }];
+    ctx.notes.push(`content block "${block.type}" cannot be represented; dropped`);
     return [];
   });
 }
@@ -75,6 +82,8 @@ function inputBlocks(blocks, notes) {
  */
 export function toAnthropicMessages(record, opts = {}) {
   const notes = [];
+  const info = [];
+  const ctx = { notes, info, attachments: opts.attachments ?? null };
   const { config, adapterDefaults, tools } = record.request;
   const inHistory = opts.inHistory ?? record.route?.systemPromptUpdate === 'in-history';
   const messages = [];
@@ -116,8 +125,8 @@ export function toAnthropicMessages(record, opts = {}) {
     }
     let content;
     if (node.role === 'assistant') content = assistantBlocks(node, notes);
-    else if (node.role === 'tool') content = [{ type: 'tool_result', tool_use_id: node.toolCallId, content: inputBlocks(node.content, notes), ...(node.isError === undefined ? {} : { is_error: node.isError }) }];
-    else content = inputBlocks(node.content, notes);
+    else if (node.role === 'tool') content = [{ type: 'tool_result', tool_use_id: node.toolCallId, content: inputBlocks(node.content, ctx), ...(node.isError === undefined ? {} : { is_error: node.isError }) }];
+    else content = inputBlocks(node.content, ctx);
     if ((node.role === 'user' || node.role === 'assistant') && content.length === 0) continue;
     if (node.role === 'assistant') flushSystemUpdates();
     const wireRole = node.role === 'tool' ? 'user' : node.role;
@@ -179,7 +188,7 @@ export function toAnthropicMessages(record, opts = {}) {
       exact: notes.length === 0,
       provenance: 'ported from @deepseek-ai/dsh-llm-deepseek src/serialize.ts (0.2.2-rc.3)',
       notes,
-      info: ['DSH additionally sends model-hidden `dsh_session_log` / `dsh_plugin_packages` fields and attribution headers, omitted here'],
+      info: ['DSH additionally sends model-hidden `dsh_session_log` / `dsh_plugin_packages` fields and attribution headers, omitted here', ...info],
     },
   };
 }

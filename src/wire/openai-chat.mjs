@@ -4,6 +4,8 @@
 // convertTools, buildParams, detectCompat). Provider-specific thinking formats
 // other than the generic `reasoning_effort`, DeepSeek, and Zai are reported, not reproduced.
 
+import { fileHandleText, offloadedImageText, requestImageHandleText } from './handles.mjs';
+
 const OFF = 'off';
 
 /** Port of pi-ai `detectCompat`: the switches that decide body shape for a route. */
@@ -70,6 +72,7 @@ function reminder(text) {
  *   - `modelMaxTokens`: model-catalog cap when the request omits one.
  *   - `defaultReasoningEffort`: route `reasoning` default when the request omits one.
  *   - `instructionRole`: force `system` or `developer` for the prompt (default from reasoning capability).
+ *   - `attachments`: `{ image(ref) -> { mediaType, data } | null }` from an imported archive.
  *   - `stream`: keep SSE streaming (default true).
  */
 export function toOpenAiChat(record, opts = {}) {
@@ -97,6 +100,41 @@ export function toOpenAiChat(record, opts = {}) {
   const messages = [];
   const push = (message) => messages.push(message);
   let omittedReasoning = 0;
+  let embeddedImages = 0;
+  let missingImages = 0;
+  const attachments = opts.attachments ?? null;
+  // dsh-llm-pi-ai context.ts userContent: text stays text; every retained image is preceded by
+  // its handle text and carried as base64 when the imported attachment bytes are available.
+  const userParts = (blocks) => {
+    const parts = [];
+    for (const block of blocks ?? []) {
+      if (block.type === 'text') {
+        if (block.text.length > 0) parts.push({ type: 'text', text: block.text });
+        continue;
+      }
+      if (block.type === 'image') {
+        const ref = block.attachment ?? {};
+        if (block.offloaded === true) {
+          parts.push({ type: 'text', text: offloadedImageText(ref) });
+          continue;
+        }
+        parts.push({ type: 'text', text: requestImageHandleText(ref, { width: ref.width, height: ref.height }) });
+        const image = attachments?.image(ref);
+        if (image) {
+          parts.push({ type: 'image', data: Buffer.from(image.data).toString('base64'), mimeType: image.mediaType });
+          embeddedImages += 1;
+        } else {
+          missingImages += 1;
+        }
+        continue;
+      }
+      if (block.type === 'file') parts.push({ type: 'text', text: fileHandleText(block.attachment ?? {}) });
+    }
+    return parts;
+  };
+  // pi-ai convertMessages: a plain string when every part is text, else text/image_url parts.
+  const wireContent = (parts) => (parts.every((p) => p.type === 'text') ? parts.map((p) => p.text).join('') : parts.map((p) => (p.type === 'text' ? { type: 'text', text: p.text } : { type: 'image_url', image_url: { url: `data:${p.mimeType};base64,${p.data}` } })));
+  const imageParts = (parts) => parts.filter((p) => p.type === 'image').map((p) => ({ type: 'image_url', image_url: { url: `data:${p.mimeType};base64,${p.data}` } }));
   const history = nodes.slice(end);
   for (let i = 0; i < history.length; i += 1) {
     const node = history[i];
@@ -113,9 +151,8 @@ export function toOpenAiChat(record, opts = {}) {
       continue;
     }
     if (node.role === 'user') {
-      const content = textOf(node.content);
-      if ((node.content ?? []).some((b) => b.type === 'image' || b.type === 'file')) notes.push('image/file blocks in a user message sent as text only; bytes are not in the session log');
-      push({ role: 'user', content });
+      const parts = userParts(node.content);
+      push({ role: 'user', content: wireContent(parts) });
       continue;
     }
     if (node.role === 'assistant') {
@@ -140,17 +177,27 @@ export function toOpenAiChat(record, opts = {}) {
       continue;
     }
     if (node.role === 'tool') {
+      // pi-ai groups consecutive tool results; their images follow in one user message.
       let j = i;
+      const images = [];
       for (; j < history.length && history[j].role === 'tool'; j += 1) {
         const result = history[j];
-        const text = textOf(result.content);
-        const message = { role: 'tool', content: text.length > 0 ? text : '(no output)', tool_call_id: result.toolCallId };
+        const parts = userParts(result.content);
+        const text = parts.filter((p) => p.type === 'text').map((p) => p.text).join('\n');
+        const hasImages = parts.some((p) => p.type === 'image');
+        const message = { role: 'tool', content: text.length > 0 ? text : hasImages ? '(see attached image)' : '(no output)', tool_call_id: result.toolCallId };
         if (compat.requiresToolResultName && result.toolName) message.name = result.toolName;
         push(message);
+        images.push(...imageParts(parts));
       }
       i = j - 1;
+      if (images.length > 0) {
+        push({ role: 'user', content: [{ type: 'text', text: 'Attached image(s) from tool result:' }, ...images] });
+      }
     }
   }
+  if (missingImages) notes.push(`${missingImages} image occurrence(s) sent as handle text only; their bytes are not in the log (import the /export ZIP to embed them)`);
+  if (embeddedImages) info.push(`${embeddedImages} image occurrence(s) embedded from imported attachments as base64 data URLs; request-preview dimensions are the attachment source dimensions`);
 
   const activeTools = (tools ?? []).filter((t) => t.deferLoading !== true);
   const hasToolHistory = nodes.some((n) => n.role === 'tool' || (n.role === 'assistant' && n.content.some((b) => b.type === 'tool-call')));

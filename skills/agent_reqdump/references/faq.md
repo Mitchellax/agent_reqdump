@@ -29,7 +29,15 @@ the Messages port) and set `HEADERS['authorization']` to any placeholder the ser
 Keep `stream: true` if the anomaly is streaming-related; otherwise `--no-stream`.
 
 **How do I extract a session from another machine?**
-In DSH run `/export`, copy the ZIP, then `agent_reqdump extract --zip dsh-session-<id>.zip`.
+In DSH run `/export`, copy the ZIP, then either `agent_reqdump extract <zip> --turn T --step S`
+for a one-off, or `agent_reqdump import <zip>` (a directory works too) and use
+`--session <id>` afterwards. The import keeps subagent logs and attachments; `sessions`
+lists both.
+
+**Can I get the actual image bytes into the replay body?**
+Only from an imported `/export` ZIP: `import` the archive and the wire body embeds every
+retained image as base64 (OpenAI `image_url` data URL / Anthropic inline `image`), preceded
+by DSH's handle text. On-disk logs reference attachments by id without the bytes.
 
 **Does this read credentials?**
 No. `apiKeyEnv` names become `$PLACEHOLDER`s; `.credentials.yaml` is never opened.
