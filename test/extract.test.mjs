@@ -11,6 +11,9 @@ test('v4: one record per dispatched step, input is the surface at dispatch', () 
   assert.equal(conv.length, 3);
   assert.equal(warnings.length, 0);
   const [s1, s2, s3] = conv;
+  // `user/message` data is the message itself; content and source must survive normalization
+  assert.equal(s1.request.messages[1].content[0].text, 'hello');
+  assert.equal(s1.request.messages[1].source.kind, 'user');
   assert.deepEqual(s1.request.messages.map((m) => m.role), ['system', 'user']);
   assert.equal(s1.request.systemPrefix, 'SYSTEM PROMPT');
   assert.equal(s1.request.config.reasoningEffort, 'low');
@@ -66,21 +69,21 @@ test('a step without an assistant event is reported, not extracted', () => {
 
 test('surface projector: positional replace, seq fallback, cited-node check', () => {
   const p = new SurfaceProjector();
-  const a = surface('user/message', { message: { role: 'user', content: text('a') } });
-  const b = surface('user/message', { message: { role: 'user', content: text('b') } });
-  const c = surface('user/message', { message: { role: 'user', content: text('c') } });
+  const a = surface('user/message', { role: 'user', content: text('a') });
+  const b = surface('user/message', { role: 'user', content: text('b') });
+  const c = surface('user/message', { role: 'user', content: text('c') });
   for (const e of [a, b, c]) p.apply(e);
-  const r = { ...ev('user/message', { message: { role: 'user', content: text('r') } }), surfaceOp: { op: 'replace', startSeq: a.seq, endSeq: c.seq }, sourceEventSeqs: [a.seq, b.seq, c.seq] };
+  const r = { ...ev('user/message', { role: 'user', content: text('r') }), surfaceOp: { op: 'replace', startSeq: a.seq, endSeq: c.seq }, sourceEventSeqs: [a.seq, b.seq, c.seq] };
   p.apply(r);
   assert.deepEqual(p.snapshot().map((n) => n.seq), [r.seq]);
   assert.equal(p.warnings.length, 0);
-  const orphan = { ...ev('user/message', { message: { role: 'user', content: text('x') } }), surfaceOp: { op: 'replace', startSeq: 99, endSeq: 100 } };
+  const orphan = { ...ev('user/message', { role: 'user', content: text('x') }), surfaceOp: { op: 'replace', startSeq: 99, endSeq: 100 } };
   p.apply(orphan);
   assert.equal(p.warnings.length, 1);
   assert.ok(p.warnings[0].includes('fell back to seq range'));
   assert.deepEqual(p.snapshot().map((n) => n.seq), [r.seq, orphan.seq]);
   // v0 spelling of the replace endpoints
-  const v0 = { ...ev('user/message', { message: { role: 'user', content: text('v0') } }), surfaceOp: { op: 'replace', start: r.seq, end: r.seq }, sourceEventSeqs: [r.seq] };
+  const v0 = { ...ev('user/message', { role: 'user', content: text('v0') }), surfaceOp: { op: 'replace', start: r.seq, end: r.seq }, sourceEventSeqs: [r.seq] };
   p.apply(v0);
   assert.deepEqual(p.snapshot().map((n) => n.seq), [v0.seq, orphan.seq]);
 });

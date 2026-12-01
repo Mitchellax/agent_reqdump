@@ -69,6 +69,7 @@ function reminder(text) {
  *   - `defaultMaxTokens`: route `defaultMaxTokens` when the request omits one.
  *   - `modelMaxTokens`: model-catalog cap when the request omits one.
  *   - `defaultReasoningEffort`: route `reasoning` default when the request omits one.
+ *   - `instructionRole`: force `system` or `developer` for the prompt (default from reasoning capability).
  *   - `stream`: keep SSE streaming (default true).
  */
 export function toOpenAiChat(record, opts = {}) {
@@ -90,7 +91,8 @@ export function toOpenAiChat(record, opts = {}) {
     end += 1;
   }
   const systemPrompt = promptParts.filter(Boolean).join('\n\n');
-  const instructionRole = modelReasoning && compat.supportsDeveloperRole ? 'developer' : 'system';
+  const instructionRole = opts.instructionRole ?? (modelReasoning && compat.supportsDeveloperRole ? 'developer' : 'system');
+  if (instructionRole === 'developer') info.push('system prompt sent as a developer-role message (pi-ai uses it for reasoning models on OpenAI-style routes); override with --system-role system');
 
   const messages = [];
   const push = (message) => messages.push(message);

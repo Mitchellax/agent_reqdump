@@ -26,7 +26,7 @@ const modelEntry = (route, model) => route.models.find((m) => m && m.id === mode
  * Build the wire request for a conversation record.
  * @returns {{ wire?: object, reason?: string }} `wire` is `{ api, url, headers, body, fidelity, adapter, protocol }`.
  */
-export function buildWire(record, { profile, route, baseUrl, stream = true, protocol, keyPlaceholder } = {}) {
+export function buildWire(record, { profile, route, baseUrl, stream = true, protocol, keyPlaceholder, systemRole } = {}) {
   if (record.kind !== 'conversation') return { reason: 'only conversation requests have a wire form' };
   const provider = record.route?.provider;
   const r = route ?? (profile ? routeFor(profile, provider) : null);
@@ -64,17 +64,21 @@ export function buildWire(record, { profile, route, baseUrl, stream = true, prot
   const model = modelEntry(r ?? { models: [] }, record.route?.model);
   const efforts = model?.reasoningEfforts ?? r?.reasoning ?? null;
   const levelMap = efforts && typeof efforts === 'object' && !Array.isArray(efforts) ? efforts : {};
+  // A declared model entry inherits the catalog's reasoning capability unless it says `reasoningEfforts: false`;
+  // an undeclared one only reasons when the route declares a `reasoning` level.
+  const declaredReasoning = model ? model.reasoningEfforts !== false : null;
   const wire = toOpenAiChat(record, {
     provider,
     baseUrl: base ?? '',
     compat: r?.compat,
     url: base ? endpoint(base, 'openai-completions') : null,
-    modelReasoning: efforts === false ? false : model ? true : Object.keys(levelMap).length > 0,
+    modelReasoning: declaredReasoning ?? (typeof r?.reasoning === 'string' || Object.keys(levelMap).length > 0),
     thinkingLevelMap: levelMap,
     defaultMaxTokens: r?.defaultMaxTokens ?? 128000,
     modelMaxTokens: model?.maxTokens ?? null,
     defaultReasoningEffort: typeof r?.reasoning === 'string' ? r.reasoning : null,
     keyPlaceholder: key,
+    instructionRole: systemRole,
     stream,
   });
   wire.adapter = r?.adapter ?? 'pi-ai';

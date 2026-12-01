@@ -110,7 +110,24 @@ export function extractRequests(source) {
 4. Codex rollout extractor；Claude Code 仅 `captured`。
 5. 回放对比工具：同一 body 对两个 endpoint 各跑 N 次，diff 输出（精度异常定位的最后一步）。
 
-## 5. 已知局限
+## 5. 性能模型
+
+成本分三段，只有第三段随请求大小增长：
+
+| 阶段 | 复杂度 | 82 轮 / 1653 步 / 29.6 MB 日志实测 |
+|---|---|---|
+| 加载解码（zstd 多帧 / ZIP inflate + `JSON.parse`） | O(日志字节) | 326 ms，heap ~200 MB（事件对象是内存下限） |
+| `scanSession`：一次遍历，记录每个 step 的坐标 + surface 引用快照 | O(事件数 + Σ surface 长度) 个引用拷贝 | **5 ms** |
+| `recordForStep`：物化一个 step（归一化消息、统计、wire） | O(该 step 的 surface) | **1 ms** |
+
+因此 `extract --turn T --step S` 的耗时 ≈ 解码时间，与 session 有多少步无关；
+`--format summary` 对全部 1653 步只做扫描（2 ms）。全量物化（`extractRequests`）
+仍保留给小日志和测试：1653 条记录 171 ms。
+
+曾经的反模式（已删除）：每步对所有消息 `JSON.stringify` 估算大小——1653 步 × ~500 KB
+产生 GB 级临时字符串，1.5 s 且随步数线性恶化。`approxChars` 现在只累加字符串长度。
+
+## 6. 已知局限
 
 - 图片/文件：日志只存 durable 引用，wire 字节不可重建；body 中以占位文本代替并标注。
 - pi-ai 的 provider 专属字段（`prompt_cache_key`、`chat_template_kwargs`、strict tools、

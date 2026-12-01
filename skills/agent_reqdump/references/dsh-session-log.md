@@ -31,7 +31,7 @@ Each following line is one event: `{ type, seq, time, data, surfaceOp?, sourceEv
 | `request/header` | `{ header: { config: {provider, model, reasoningEffort?, maxTokens?, temperature?, stop?}, adapterDefaults?, tools?: ToolSchema[] }, reason: 'initial'|'resume'|'change'|'series', startsSeries? }`. The latest snapshot before dispatch is the request header. |
 | `request/context` | `{ provider, model, contextWindow?, systemPromptUpdate? }` — route metadata, logged only when it changes. |
 | `system/message` | The rendered system prompt as surface node 0 (later nodes on `in-history` routes). |
-| `user/message` | Human input or injected context (`source.kind`: `user`, `runtime-context`, `skill-catalog`, `time-context`, `plugin`…). All are user-role messages to the model. |
+| `user/message` | Human input or injected context (`source.kind`: `user`, `runtime-context`, `skill-catalog`, `time-context`, `compact-checkpoint`, `plugin`…). **`data` is the message itself** (`{ role, content, source, id }`); every other surface event wraps it in `data.message`. |
 | `developer/message` | Tool additions/removals (`headerSeq` points at the header defining them). |
 | `assistant/message` | The settled reply: `message.content` (text / reasoning / tool-call blocks), `message.source.replayState`, compact `stream[]`, `usage`, `interrupted?`. |
 | `assistant/attempt` | A failed/cancelled attempt; `stream` ends with `finish.reason.kind = 'error'|'aborted'` + `failure`. |

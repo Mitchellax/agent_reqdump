@@ -76,7 +76,8 @@ function toolResultOf(event) {
 /** One surface event as a provider-neutral message, independent of the log's format version. */
 export function normalizeSurfaceNode(event) {
   const d = event.data ?? {};
-  const m = d.message ?? {};
+  // `user/message` data is the message itself; the other surface events wrap it in `data.message`.
+  const m = event.type === 'user/message' ? d : d.message ?? {};
   const base = { seq: event.seq, time: event.time, id: m.id, source: m.source };
   switch (event.type) {
     case 'system/message':
@@ -84,7 +85,7 @@ export function normalizeSurfaceNode(event) {
     case 'developer/message':
       return { ...base, role: 'developer', content: m.content ?? [], turn: d.turn, step: d.step, headerSeq: d.headerSeq };
     case 'user/message':
-      return { ...base, role: 'user', content: m.content ?? [] };
+      return { ...base, role: 'user', content: m.content ?? [], ...(d.turn === undefined ? {} : { turn: d.turn, step: d.step }) };
     case 'assistant/message':
       return {
         ...base,

@@ -56,7 +56,7 @@ export function sampleSessionV4() {
     ev('turn/start', { turn: 1 }),
     ev('step/start', { turn: 1, step: 1 }),
     surface('system/message', { turn: 1, step: 1, message: { role: 'system', content: text('SYSTEM PROMPT'), source: { kind: 'system-prompt' }, id: 's0' } }),
-    surface('user/message', { message: { role: 'user', content: text('hello'), source: { kind: 'user' }, id: 'u0' } }),
+    surface('user/message', { role: 'user', content: text('hello'), source: { kind: 'user' }, id: 'u0' }),
     header({ provider: 'p', model: 'm', reasoningEffort: 'low' }, [{ name: 'read', description: 'read a file', parameters: { type: 'object', properties: { path: { type: 'string' } } } }]),
     ev('request/context', { provider: 'p', model: 'm', contextWindow: 200000 }),
     ev('session/title-llm-request', { titleProvider: 'x', messageSeqs: [4], route: { provider: 'p', model: 'm' }, system: 'title', messages: [{ role: 'user', content: text('hello') }], maxTokens: 100 }),
@@ -72,7 +72,7 @@ export function sampleSessionV4() {
     ev('turn/end', { turn: 1, reason: { kind: 'completed' } }),
     ev('turn/start', { turn: 2 }),
     ev('step/start', { turn: 2, step: 1 }),
-    surface('user/message', { message: { role: 'user', content: text('again'), source: { kind: 'user' }, id: 'u1' } }),
+    surface('user/message', { role: 'user', content: text('again'), source: { kind: 'user' }, id: 'u1' }),
     header({ provider: 'p', model: 'm2' }, [{ name: 'read', description: 'read a file', parameters: { type: 'object' } }, { name: 'grep', description: 'search', parameters: { type: 'object' }, deferLoading: true }]),
     ev('assistant/message', { turn: 2, step: 1, message: { role: 'assistant', content: [{ type: 'reasoning', text: 'thinking' }, { type: 'text', text: 'ok' }], source: { kind: 'model', provider: 'p', model: 'm2', replayState: { response: { kind: 'pi-ai', version: 2, api: 'openai-completions' }, blocks: [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }, { type: 'text' }] } }, id: 'a9' }, stream: stream({ kind: 'stop' }), usage: { inputTokens: 20, outputTokens: 2 } }, { surfaceOp: 'append' }),
     ev('step/end', { turn: 2, step: 1 }),
@@ -88,7 +88,7 @@ export function sampleSessionV3() {
     ev('turn/start', { turn: 1 }),
     ev('step/start', { turn: 1, step: 1 }),
     surface('system/message', { turn: 1, step: 1, message: { role: 'system', content: text('SYS'), source: { kind: 'system-prompt' }, id: 's' } }),
-    surface('user/message', { message: { role: 'user', content: text('q1'), source: { kind: 'user' }, id: 'u' } }),
+    surface('user/message', { role: 'user', content: text('q1'), source: { kind: 'user' }, id: 'u' }),
     header({ provider: 'p', model: 'm' }, []),
     assistantMsg([{ type: 'tool-call', id: 'c1', name: 'read', arguments: '{}' }], undefined, { kind: 'tool-calls' }),
     surface('tool/result', { turn: 1, step: 1, message: { role: 'user', content: [{ type: 'tool-result', toolCallId: 'c1', content: text('BIG'), isError: false }], source: { kind: 'tool', callId: 'c1' }, id: 't' } }, { sourceEventSeqs: [5] }),
@@ -104,7 +104,7 @@ export function sampleSessionV3() {
   const pruned = events.at(-1);
   // compaction replaces the positional range from the question through the pruned result
   const question = events[3];
-  events.push(replace('user/message', { message: { role: 'user', content: text('SUMMARY'), source: { kind: 'user' }, id: 'sum' } }, question.seq, pruned.seq, [question.seq, events[4].seq, events[5].seq, pruned.seq]));
+  events.push(replace('user/message', { role: 'user', content: text('SUMMARY'), source: { kind: 'user' }, id: 'sum' }, question.seq, pruned.seq, [question.seq, events[4].seq, events[5].seq, pruned.seq]));
   const summary = events.at(-1);
   events.push(
     ev('compaction/summary', { compactionId: 'c', turn: 1, summary: text('SUMMARY'), llmStreamCall: true, provider: 'p', model: 'm', maxTokens: 4096 }),
@@ -121,7 +121,7 @@ export function sampleSessionV0() {
   const events = [
     ev('turn/start', { turn: 1 }),
     ev('step/start', { turn: 1, step: 1 }),
-    surface('user/message', { message: { role: 'user', content: text('hi'), source: { kind: 'user' }, id: 'u' } }),
+    surface('user/message', { role: 'user', content: text('hi'), source: { kind: 'user' }, id: 'u' }),
     ev('request/header', { header: { config: { provider: 'deepseek-official', model: 'deepseek-v4-flash', maxTokens: 256000, reasoningEffort: 'high' }, adapterDefaults: { reasoningEffort: true, maxTokens: true }, system: 'OLD SYSTEM', tools: [{ name: 'read', description: 'r', parameters: { type: 'object' } }] }, reason: 'initial' }),
     ev('request/context', { provider: 'deepseek-official', model: 'deepseek-v4-flash', contextWindow: 1000000 }),
     ev('assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: text('ok'), source: { kind: 'model', provider: 'deepseek-official', model: 'deepseek-v4-flash' }, id: 'a' }, stream: stream({ kind: 'stop' }) }, { surfaceOp: 'append' }),

@@ -25,10 +25,17 @@ Run from the repo, or via the installed skill shim (paths below assume the shim)
 ```sh
 node scripts/agent_reqdump.mjs sessions                      # list sessions (newest first)
 node scripts/agent_reqdump.mjs extract --last 3              # last 3 turns of the current/newest session
-node scripts/agent_reqdump.mjs extract --steps 2 --out D:\tmp\req   # last 2 model calls only
+node scripts/agent_reqdump.mjs extract --turn 81 --last-step --no-stream --out D:\tmp\req   # the last model call of one turn
+node scripts/agent_reqdump.mjs extract --steps 2             # last 2 model calls only
 node scripts/agent_reqdump.mjs extract --turn 7 --step 3     # one exact step
 node scripts/agent_reqdump.mjs extract --session 89fd1135 --kind all --format summary
+node scripts/agent_reqdump.mjs extract --zip dsh-session-xxxx.zip --turn 81 --last-step     # a /export archive
 ```
+
+Large sessions are fine: scanning a 1653-step log takes milliseconds and only the selected
+steps are materialized, so always prefer `--turn/--step/--last-step/--steps` over `--last N`
+with a big N. `--format summary` over every step is cheap and is the right way to find the
+suspicious step before extracting bodies.
 
 Defaults: the session is `$DSH_SESSION_ID` when running inside DSH, else the newest
 log under `$DSH_HOME/sessions` (default `~/.dsh/sessions`). `--path <file>` loads a
@@ -76,8 +83,10 @@ Every record carries `fidelity.level`:
 
 Wire protocol selection: the response's replay state reports the protocol actually used;
 otherwise the DSH profile (`~/.dsh/profiles/<profile>/cordis.patch.yml`) supplies the
-route's `api`, `baseURL`, `models`, and `compat`. Pass `--wire openai-chat|anthropic-messages`
-or `--base-url` to override. `--no-stream` sets `stream:false` for easier diffing.
+route's `api`, `baseURL`, `models`, and `compat`. Pass `--wire openai-chat|anthropic-messages`,
+`--base-url`, or `--system-role system|developer` (pi-ai sends the prompt as a `developer`
+message on reasoning models; the record's `fidelity.info` says when that applies) to override.
+`--no-stream` sets `stream:false` for easier diffing.
 
 ## Handing off to the inference team
 

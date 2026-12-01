@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { extractRequests, selectRecords } from './dsh/extract.mjs';
+import { recordForStep, scanSession, selectRecords, stepSummary } from './dsh/extract.mjs';
 import { listSessionFiles, resolveDshHome, findSessionFile } from './dsh/locate.mjs';
 import { loadLogFile, loadLogZip } from './dsh/log.mjs';
 import { readProfile } from './dsh/profile.mjs';
@@ -30,8 +30,10 @@ Options (extract)
   --last <N>            Last N turns (default 3)
   --steps <N>           Last N model calls instead of turns
   --turn <T> [--step <S>]  One explicit step
+  --last-step           With --turn: only that turn's last dispatched step
   --kind <k>            conversation | auxiliary | all (default conversation)
   --wire <mode>         auto | anthropic-messages | openai-chat | none (default auto)
+  --system-role <role>  Force the prompt role for openai-chat: system | developer
   --base-url <url>      Override the route endpoint
   --no-stream          Set stream:false in the wire body
   --out <dir>           Output directory (default ./agent_reqdump-out)
@@ -47,8 +49,8 @@ function parse(argv) {
       strict: true,
       options: {
         session: { type: 'string' }, path: { type: 'string' }, zip: { type: 'string' }, home: { type: 'string' }, cwd: { type: 'string' },
-        last: { type: 'string' }, steps: { type: 'string' }, turn: { type: 'string' }, step: { type: 'string' }, kind: { type: 'string' },
-        wire: { type: 'string' }, 'base-url': { type: 'string' }, 'no-stream': { type: 'boolean' }, out: { type: 'string' }, format: { type: 'string' },
+        last: { type: 'string' }, steps: { type: 'string' }, turn: { type: 'string' }, step: { type: 'string' }, 'last-step': { type: 'boolean' }, kind: { type: 'string' },
+        wire: { type: 'string' }, 'system-role': { type: 'string' }, 'base-url': { type: 'string' }, 'no-stream': { type: 'boolean' }, out: { type: 'string' }, format: { type: 'string' },
         profile: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' },
       },
     });
@@ -93,26 +95,36 @@ function loadTarget(values) {
   return { log: loadLogFile(found.file), extra: [], found };
 }
 
-function usageText(response) {
-  const u = response?.usage;
-  return u ? `${u.inputTokens ?? 0}${u.cacheReadTokens ? `(+${u.cacheReadTokens} cached)` : ''}/${u.outputTokens ?? 0}` : '-';
+function usageText(usage) {
+  if (!usage) return '-';
+  return `${usage.inputTokens ?? 0}${usage.cacheReadTokens ? `(+${usage.cacheReadTokens} cached)` : ''}/${usage.outputTokens ?? 0}`;
 }
 
-function table(records) {
-  const rows = records.filter((r) => r.kind === 'conversation').map((r) => [
-    `${r.turn}.${r.step}`,
-    `${r.route.provider ?? '-'}/${r.route.model ?? '-'}`,
-    r.wire?.protocol ?? r.wireBlocked ?? 'logical',
-    String(r.request.messages.length),
-    String(r.request.tools.length),
-    String(r.request.stats.approxChars),
-    r.response?.finish ?? (r.response?.failure ? `error:${r.response.failure.code}` : r.response?.attempts?.length ? `unsettled(${r.response.attempts.length} attempt)` : '-'),
-    usageText(r.response),
-    fmtTime(r.time.request),
-  ]);
-  process.stdout.write(`${['step', 'provider/model', 'wire', 'msgs', 'tools', 'chars', 'finish', 'in/out tok', 'request time (UTC)'].map((h, i) => h.padEnd([7, 44, 20, 5, 6, 9, 12, 13, 20][i])).join('  ')}\n`);
-  for (const row of rows) process.stdout.write(`${row.map((c, i) => c.padEnd([7, 44, 20, 5, 6, 9, 12, 13, 20][i])).join('  ')}\n`);
-  for (const r of records.filter((x) => x.kind === 'auxiliary')) process.stdout.write(`aux   ${r.aux.padEnd(12)} seq=${r.seq.event} ${r.route?.provider ?? '-'}/${r.route?.model ?? '-'} fidelity=${r.fidelity.level}\n`);
+const WIDTHS = [7, 44, 20, 5, 6, 9, 14, 20, 20];
+
+// Accepts materialized records or `stepSummary` rows.
+function table(rows) {
+  const conversation = rows.filter((r) => r.kind === 'conversation');
+  process.stdout.write(`${['step', 'provider/model', 'wire', 'msgs', 'tools', 'chars', 'finish', 'in/out tok', 'request time (UTC)'].map((h, i) => h.padEnd(WIDTHS[i])).join('  ')}\n`);
+  for (const r of conversation) {
+    const usage = r.usage ?? r.response?.usage ?? null;
+    const attempts = r.attempts?.length ?? r.response?.attempts?.length ?? 0;
+    const finish = r.finish ?? r.response?.finish ?? null;
+    const failure = r.failure ?? r.response?.failure ?? null;
+    const cells = [
+      `${r.turn}.${r.step}`,
+      `${r.route?.provider ?? '-'}/${r.route?.model ?? '-'}`,
+      r.wire?.protocol ?? r.wireBlocked ?? (r.dispatched === false ? 'not dispatched' : 'logical'),
+      String(r.messageCount ?? r.request?.messages?.length ?? '-'),
+      String(r.toolCount ?? r.request?.tools?.length ?? '-'),
+      String(r.approxChars ?? r.request?.stats?.approxChars ?? '-'),
+      finish ?? (failure ? `error:${failure.code}` : attempts ? `unsettled(${attempts})` : '-'),
+      usageText(usage),
+      fmtTime(r.time?.request ?? null),
+    ];
+    process.stdout.write(`${cells.map((c, i) => c.padEnd(WIDTHS[i])).join('  ')}\n`);
+  }
+  for (const r of rows.filter((x) => x.kind === 'auxiliary')) process.stdout.write(`aux   ${r.aux.padEnd(12)} seq=${r.seq.event} ${r.route?.provider ?? '-'}/${r.route?.model ?? '-'} fidelity=${r.fidelity.level}\n`);
 }
 
 function main() {
@@ -145,54 +157,60 @@ function main() {
   if (command !== 'extract') die(`unknown command "${command}"\n\n${HELP}`);
 
   const { log, found } = loadTarget(values);
-  const profile = values.wire === 'none' ? null : readProfile({ home, profile: values.profile });
-  const { records, warnings } = extractRequests(log);
-  if (records.length === 0) die('no dispatched request in this log');
+  const profile = values.wire === 'none' || values.format === 'summary' ? null : readProfile({ home, profile: values.profile });
+  // Scan is cheap; only the selected steps are materialized below.
+  const { steps, aux, warnings } = scanSession(log);
+  if (steps.length === 0 && aux.length === 0) die('no dispatched request in this log');
   const kinds = values.kind === 'all' ? 'all' : values.kind === 'auxiliary' ? ['auxiliary'] : [values.kind ?? 'conversation'];
-  const selected = selectRecords(records, {
+  let selected = selectRecords([...steps, ...aux], {
     kinds,
     lastTurns: values.turn === undefined && !values.steps ? Number(values.last ?? 3) : undefined,
     lastSteps: values.steps ? Number(values.steps) : undefined,
     turn: values.turn !== undefined ? Number(values.turn) : undefined,
     step: values.step !== undefined ? Number(values.step) : undefined,
   });
-  for (const record of selected) {
-    if (record.kind !== 'conversation' || values.wire === 'none') continue;
-    const { wire, reason } = buildWire(record, { profile, baseUrl: values['base-url'], stream: !values['no-stream'], protocol: values.wire === 'anthropic-messages' || values.wire === 'openai-chat' ? values.wire : undefined });
-    if (wire) record.wire = wire;
-    else record.wireBlocked = reason ?? 'none';
-  }
+  if (values['last-step']) selected = selected.filter((item) => item.kind !== 'conversation' || item === selected.filter((i) => i.kind === 'conversation').at(-1));
+  const wireProtocol = values.wire === 'anthropic-messages' || values.wire === 'openai-chat' ? values.wire : undefined;
 
   const format = values.format ?? 'files';
-  if (format === 'json') {
-    process.stdout.write(`${JSON.stringify(selected, null, 2)}\n`);
-  } else if (format === 'jsonl') {
-    for (const record of selected) process.stdout.write(`${JSON.stringify(record)}\n`);
-  } else if (format === 'summary') {
-    table(selected);
+  if (format === 'summary') {
+    table(selected.map((item) => (item.kind === 'conversation' ? stepSummary(log, item) : item)));
   } else {
-    const out = resolve(values.out ?? 'agent_reqdump-out', (log.header?.id ?? basename(found?.dir ?? values.path ?? values.zip ?? 'session')).replace(/^session-/, '').slice(0, 12));
-    mkdirSync(out, { recursive: true });
-    const index = [];
-    for (const record of selected) {
-      const stem = record.kind === 'conversation' ? `turn-${record.turn}.step-${record.step}` : `aux-${record.aux}.${record.seq.event}`;
-      writeFileSync(join(out, `${stem}.json`), JSON.stringify(record, null, 2));
-      const entry = { file: `${stem}.json`, kind: record.kind, ...(record.kind === 'conversation' ? { turn: record.turn, step: record.step, provider: record.route.provider, model: record.route.model, wire: record.wire?.protocol ?? null, url: record.wire?.url ?? null, fidelity: record.wire?.fidelity.level ?? record.fidelity.level, notes: [...record.fidelity.notes, ...(record.wire?.fidelity.notes ?? [])] } : { aux: record.aux }) };
-      if (record.wire) {
-        const bodyFile = join(out, `${stem}.body.json`);
-        writeFileSync(bodyFile, JSON.stringify(record.wire.body, null, 2));
-        const s = snippets(record.wire, basename(bodyFile));
-        writeFileSync(join(out, `${stem}.curl.sh`), s.curl);
-        writeFileSync(join(out, `${stem}.replay.ps1`), s.pwsh);
-        writeFileSync(join(out, `${stem}.replay.py`), s.python);
-        entry.body = basename(bodyFile);
-      }
-      index.push(entry);
+    const records = selected.map((item) => (item.kind === 'conversation' ? recordForStep(log, item) : item));
+    for (const record of records) {
+      if (record.kind !== 'conversation' || values.wire === 'none') continue;
+      const { wire, reason } = buildWire(record, { profile, baseUrl: values['base-url'], stream: !values['no-stream'], protocol: wireProtocol, systemRole: values['system-role'] });
+      if (wire) record.wire = wire;
+      else record.wireBlocked = reason ?? 'none';
     }
-    writeFileSync(join(out, 'index.json'), JSON.stringify({ session: { id: log.header?.id, cwd: log.header?.cwd, formatVersion: log.header?.version, source: log.source }, records: index, warnings }, null, 2));
-    process.stdout.write(`wrote ${selected.length} record(s) to ${out}\n`);
-    table(selected);
-    process.stdout.write(`\nWARNING: these files contain the full prompts and tool output of the session. Do not commit them.\n`);
+    if (format === 'json') {
+      process.stdout.write(`${JSON.stringify(records, null, 2)}\n`);
+    } else if (format === 'jsonl') {
+      for (const record of records) process.stdout.write(`${JSON.stringify(record)}\n`);
+    } else {
+      const out = resolve(values.out ?? 'agent_reqdump-out', (log.header?.id ?? basename(found?.dir ?? values.path ?? values.zip ?? 'session')).replace(/^session-/, '').slice(0, 12));
+      mkdirSync(out, { recursive: true });
+      const index = [];
+      for (const record of records) {
+        const stem = record.kind === 'conversation' ? `turn-${record.turn}.step-${record.step}` : `aux-${record.aux}.${record.seq.event}`;
+        writeFileSync(join(out, `${stem}.json`), JSON.stringify(record, null, 2));
+        const entry = { file: `${stem}.json`, kind: record.kind, ...(record.kind === 'conversation' ? { turn: record.turn, step: record.step, provider: record.route.provider, model: record.route.model, wire: record.wire?.protocol ?? null, url: record.wire?.url ?? null, fidelity: record.wire?.fidelity.level ?? record.fidelity.level, notes: [...record.fidelity.notes, ...(record.wire?.fidelity.notes ?? [])] } : { aux: record.aux }) };
+        if (record.wire) {
+          const bodyFile = join(out, `${stem}.body.json`);
+          writeFileSync(bodyFile, JSON.stringify(record.wire.body, null, 2));
+          const s = snippets(record.wire, basename(bodyFile));
+          writeFileSync(join(out, `${stem}.curl.sh`), s.curl);
+          writeFileSync(join(out, `${stem}.replay.ps1`), s.pwsh);
+          writeFileSync(join(out, `${stem}.replay.py`), s.python);
+          entry.body = basename(bodyFile);
+        }
+        index.push(entry);
+      }
+      writeFileSync(join(out, 'index.json'), JSON.stringify({ session: { id: log.header?.id, cwd: log.header?.cwd, formatVersion: log.header?.version, source: log.source }, records: index, warnings }, null, 2));
+      process.stdout.write(`wrote ${records.length} record(s) to ${out}\n`);
+      table(records);
+      process.stdout.write(`\nWARNING: these files contain the full prompts and tool output of the session. Do not commit them.\n`);
+    }
   }
   for (const warning of [...(log.warnings ?? []), ...warnings, ...(profile?.warnings ?? [])]) process.stderr.write(`agent_reqdump: ${warning}\n`);
 }

@@ -25,6 +25,19 @@ function blockTypes(messages) {
   return counts;
 }
 
+// Rough size without serializing: string fields only, so no MB-sized temporary strings.
+function approxChars(messages, tools) {
+  let total = 0;
+  const walk = (value) => {
+    if (typeof value === 'string') total += value.length;
+    else if (Array.isArray(value)) for (const item of value) walk(item);
+    else if (value && typeof value === 'object') for (const key of Object.keys(value)) walk(value[key]);
+  };
+  for (const m of messages) walk(m.content ?? []);
+  walk(tools);
+  return total;
+}
+
 function routeOf(config, context, responseSource) {
   return {
     provider: config?.provider ?? context?.provider ?? responseSource?.provider ?? null,
@@ -123,7 +136,7 @@ function buildConversationRecord(log, step) {
         messageCount: nodes.length,
         roleCounts: nodes.reduce((acc, n) => ({ ...acc, [n.role]: (acc[n.role] ?? 0) + 1 }), {}),
         toolCount: (epoch.tools ?? []).length,
-        approxChars: nodes.reduce((n, m) => n + JSON.stringify(m.content ?? []).length, 0) + JSON.stringify(epoch.tools ?? []).length,
+        approxChars: approxChars(nodes, epoch.tools ?? []),
       },
     },
     response,
@@ -154,13 +167,16 @@ function buildAuxRecord(log, event) {
 }
 
 /**
- * Extract requests from a loaded log.
+ * Scan a log once and return step descriptors without materializing any request.
+ * Cost is O(events + steps × surface size) reference copies; the heavy per-step work
+ * (message normalization, stats, wire) happens only in `recordForStep` for the steps
+ * a caller actually selects.
  * @param {object} log - `{ header, events }` from `loadLogFile`/`loadLogBuffer`/`loadLogZip`.
- * @returns {{ records: object[], steps: object[], warnings: string[] }}
+ * @returns {{ steps: object[], aux: object[], warnings: string[] }}
  */
-export function extractRequests(log) {
-  const records = [];
+export function scanSession(log) {
   const steps = [];
+  const aux = [];
   const warnings = [];
   const projector = new SurfaceProjector();
   let header = null;
@@ -175,8 +191,7 @@ export function extractRequests(log) {
     open.stepEndTime = endEvent?.time ?? null;
     open.openAtLogEnd = !endEvent;
     steps.push(open);
-    if (open.dispatched) records.push(buildConversationRecord(log, open));
-    else warnings.push(`turn ${open.turn} step ${open.step}: no assistant event; the request was never dispatched or never settled`);
+    if (!open.dispatched) warnings.push(`turn ${open.turn} step ${open.step}: no assistant event; the request was never dispatched or never settled`);
   };
 
   for (const event of log.events) {
@@ -186,7 +201,7 @@ export function extractRequests(log) {
         break;
       case 'step/start':
         if (open) close(event);
-        open = { turn, step: event.data?.step ?? null, stepStart: event.seq, stepStartTime: event.time, dispatched: null, attempts: [], message: null };
+        open = { kind: 'conversation', turn, step: event.data?.step ?? null, stepStart: event.seq, stepStartTime: event.time, dispatched: null, attempts: [], message: null };
         break;
       case 'step/end':
         close(event);
@@ -223,7 +238,7 @@ export function extractRequests(log) {
       case AUX_COMPACTION:
       case AUX_WEB_SEARCH: {
         const record = buildAuxRecord(log, event);
-        if (record) records.push(record);
+        if (record) aux.push(record);
         break;
       }
       default:
@@ -231,13 +246,62 @@ export function extractRequests(log) {
     projector.apply(event);
   }
   if (open) close(null);
-  records.sort((a, b) => (a.seq.dispatch ?? a.seq.event ?? 0) - (b.seq.dispatch ?? b.seq.event ?? 0));
   if (inheritedCut !== null) warnings.push(`session is a fork; events before seq ${inheritedCut} are inherited from the parent`);
   warnings.push(...projector.warnings);
+  return { steps, aux, warnings };
+}
+
+/** The CIR record for one dispatched step descriptor from `scanSession`; null when it never dispatched. */
+export function recordForStep(log, step) {
+  return step?.dispatched ? buildConversationRecord(log, step) : null;
+}
+
+/**
+ * Extract every request of a log (scan + materialize all steps).
+ * @param {object} log - `{ header, events }` from `loadLogFile`/`loadLogBuffer`/`loadLogZip`.
+ * @returns {{ records: object[], steps: object[], warnings: string[] }}
+ */
+export function extractRequests(log) {
+  const { steps, aux, warnings } = scanSession(log);
+  const records = [...aux];
+  for (const step of steps) {
+    const record = recordForStep(log, step);
+    if (record) records.push(record);
+  }
+  records.sort((a, b) => (a.seq.dispatch ?? a.seq.event ?? 0) - (b.seq.dispatch ?? b.seq.event ?? 0));
   return { records, steps, warnings };
 }
 
-/** Filter records: by kind, and to the last `lastTurns` turns / `lastSteps` steps / an explicit `turn.step`. */
+/**
+ * Cheap per-step summary straight from a descriptor: coordinates, route, sizes, outcome.
+ * No message is normalized, so summarizing every step of a huge log stays fast.
+ */
+export function stepSummary(log, step) {
+  const d = step.dispatched;
+  const epoch = d?.header?.data?.header ?? {};
+  const outcome = step.message?.outcome ?? step.attempts.at(-1)?.outcome ?? null;
+  return {
+    kind: 'conversation',
+    session: { id: log.header?.id ?? null, cwd: log.header?.cwd ?? null, formatVersion: log.header?.version ?? null },
+    turn: step.turn,
+    step: step.step,
+    seq: { stepStart: step.stepStart, dispatch: d?.seq ?? null, stepEnd: step.stepEnd },
+    time: { stepStart: step.stepStartTime, request: Math.max(d?.snapshot.at(-1)?.time ?? 0, d?.header?.time ?? 0, d?.context?.time ?? 0) || null, firstChunk: outcome?.firstChunkTime ?? null, settled: outcome?.settledAt ?? step.stepEndTime ?? null },
+    route: routeOf(epoch.config, d?.context?.data, step.message?.event?.data?.message?.source),
+    dispatched: Boolean(d),
+    messageCount: d?.snapshot.length ?? 0,
+    toolCount: (epoch.tools ?? []).length,
+    finish: outcome?.finish ?? null,
+    failure: outcome?.failure ?? null,
+    usage: outcome?.usage ?? step.message?.event?.data?.usage ?? null,
+    attempts: step.attempts.length,
+  };
+}
+
+/**
+ * Filter step descriptors and/or records: by kind, and to the last `lastTurns` turns /
+ * `lastSteps` steps / an explicit `turn.step`. Works on anything with `kind`/`turn`/`step`/`aux`.
+ */
 export function selectRecords(records, { kinds = ['conversation'], lastTurns, lastSteps, turn, step, aux } = {}) {
   let out = records.filter((r) => (kinds === 'all' ? true : kinds.includes(r.kind)));
   if (aux) out = out.filter((r) => r.kind !== 'auxiliary' || aux.includes(r.aux));
@@ -246,8 +310,8 @@ export function selectRecords(records, { kinds = ['conversation'], lastTurns, la
   if (turn !== undefined) out = out.filter((r) => r.kind !== 'conversation' || (r.turn === turn && (step === undefined || r.step === step)));
   else if (lastTurns) out = out.filter((r) => r.kind !== 'conversation' || r.turn > maxTurn - lastTurns);
   if (lastSteps) {
-    const kept = conversation.slice(-lastSteps).map((r) => `${r.turn}.${r.step}`);
-    out = out.filter((r) => r.kind !== 'conversation' || kept.includes(`${r.turn}.${r.step}`));
+    const kept = new Set(conversation.slice(-lastSteps));
+    out = out.filter((r) => r.kind !== 'conversation' || kept.has(r));
   }
   return out;
 }
