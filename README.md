@@ -22,7 +22,7 @@ call config、adapter 默认值和完整 tool schema；消息以 append/replace 
 要求 Node ≥ 22.15（原生 zstd），零依赖。
 
 ```sh
-git clone <your-repo-url> agent_reqdump
+git clone https://github.com/Mitchellax/agent_reqdump.git
 cd agent_reqdump && node --test            # 单元测试；AGENT_REQDUMP_TEST_REAL=1 时额外跑本机 ~/.dsh/sessions 回归
 ```
 
