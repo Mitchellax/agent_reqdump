@@ -2,7 +2,7 @@
 
 ## 1. 三层保真度模型
 
-"原始 payload"在不同场景含义不同，reqdump 用显式的 `fidelity.level` 区分：
+"原始 payload"在不同场景含义不同，agent_reqdump 用显式的 `fidelity.level` 区分：
 
 | 层级 | 含义 | 来源 | 精确性 | 可用范围 |
 |---|---|---|---|---|
@@ -76,7 +76,7 @@ src/
     replay.mjs               curl / PowerShell / python 片段
   cli.mjs                sessions | extract | show
   index.mjs              公共 API
-skills/reqdump/          SKILL.md + shim + references（DSH / Claude Code / Codex 均可发现的 skill 目录）
+skills/agent_reqdump/          SKILL.md + shim + references（DSH / Claude Code / Codex 均可发现的 skill 目录）
 ```
 
 依赖：**零运行时依赖**，Node ≥ 22.15（原生 zstd）。

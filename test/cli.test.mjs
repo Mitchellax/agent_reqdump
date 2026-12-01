@@ -13,7 +13,7 @@ import { sampleSessionV3, sampleSessionV4, toLogText, toZstdFrames } from './fix
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'cli.mjs');
 
 function makeHome() {
-  const home = mkdtempSync(join(tmpdir(), 'reqdump-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'agent_reqdump-home-'));
   const project = join(home, 'sessions', projectKey('D:\\dsh'));
   const dir = join(project, 'session-abc');
   mkdirSync(dir, { recursive: true });
@@ -61,7 +61,7 @@ test('loadLogZip reads the root session first', () => {
 
 test('cli extract writes record, body, and replay snippets', () => {
   const home = makeHome();
-  const out = mkdtempSync(join(tmpdir(), 'reqdump-out-'));
+  const out = mkdtempSync(join(tmpdir(), 'agent_reqdump-out-'));
   const env = { DSH_SESSION_ID: '', DSH_HOME: home, DSH_PROFILE: 'nope' };
   try {
     const r = run(['extract', '--home', home, '--session', 'abc', '--last', '1', '--out', out, '--wire', 'none'], env);

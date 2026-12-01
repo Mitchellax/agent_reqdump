@@ -1,5 +1,5 @@
 {
-  "name": "reqdump",
+  "name": "agent_reqdump",
   "version": "0.1.0",
   "description": "Extract the exact model requests behind an agent-harness session (DSH first; LiteLLM/OTel planned) for model-service debugging and replay.",
   "type": "module",
@@ -8,7 +8,7 @@
     "node": ">=22.15"
   },
   "bin": {
-    "reqdump": "./src/cli.mjs"
+    "agent_reqdump": "./src/cli.mjs"
   },
   "main": "./src/index.mjs",
   "exports": {

@@ -1,10 +1,10 @@
 ---
-name: reqdump
+name: agent_reqdump
 description: Rebuild the model requests behind a DeepSeek Harness (DSH) session — the last N turns or one exact step — and emit the provider-neutral request plus a replayable wire body (Anthropic Messages or OpenAI Chat Completions) with curl, PowerShell, and python snippets. Use when diagnosing model-service quality anomalies (精度异常/输出异常/效果变差), reproducing a bad model output outside the harness, comparing a served model against a reference deployment, or handing the exact request body to the inference team.
 whenToUse: The user mentions 精度异常, 输出异常, 复现请求, 回放, 请求体, payload, 提取 session, 模型服务问题排查, or asks what DSH "actually sent" to the model.
 ---
 
-# reqdump — extract what the harness really sent
+# agent_reqdump — extract what the harness really sent
 
 ## Purpose
 
@@ -15,7 +15,7 @@ turns that log into (1) the provider-neutral request and (2) a wire body you can
 against the model service, so a quality anomaly can be attributed to the model service
 rather than to the harness's prompt, context, or tool results.
 
-Output is written under `./reqdump-out/<session>/` (or `--out`). Treat every file as
+Output is written under `./agent_reqdump-out/<session>/` (or `--out`). Treat every file as
 **secret-grade**: it contains the full system prompt, user data, and tool output.
 
 ## Quick start
@@ -23,11 +23,11 @@ Output is written under `./reqdump-out/<session>/` (or `--out`). Treat every fil
 Run from the repo, or via the installed skill shim (paths below assume the shim):
 
 ```sh
-node scripts/reqdump.mjs sessions                      # list sessions (newest first)
-node scripts/reqdump.mjs extract --last 3              # last 3 turns of the current/newest session
-node scripts/reqdump.mjs extract --steps 2 --out D:\tmp\req   # last 2 model calls only
-node scripts/reqdump.mjs extract --turn 7 --step 3     # one exact step
-node scripts/reqdump.mjs extract --session 89fd1135 --kind all --format summary
+node scripts/agent_reqdump.mjs sessions                      # list sessions (newest first)
+node scripts/agent_reqdump.mjs extract --last 3              # last 3 turns of the current/newest session
+node scripts/agent_reqdump.mjs extract --steps 2 --out D:\tmp\req   # last 2 model calls only
+node scripts/agent_reqdump.mjs extract --turn 7 --step 3     # one exact step
+node scripts/agent_reqdump.mjs extract --session 89fd1135 --kind all --format summary
 ```
 
 Defaults: the session is `$DSH_SESSION_ID` when running inside DSH, else the newest
@@ -43,7 +43,7 @@ Each extracted step produces:
 | `turn-K.step-S.curl.sh` / `.replay.ps1` / `.replay.py` | Replay snippets; credentials are `$ENV_NAME` placeholders |
 | `index.json` | Summary of the run, source path, warnings |
 
-`reqdump show <record.json> --as summary|body|curl|pwsh|python` prints one view.
+`agent_reqdump show <record.json> --as summary|body|curl|pwsh|python` prints one view.
 
 ## Choosing the target step
 

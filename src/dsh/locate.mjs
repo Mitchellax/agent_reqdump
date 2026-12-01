@@ -12,9 +12,9 @@ import { isZstd, iterZstdFrames } from '../zstd-frames.mjs';
 export const LOG_FILENAME_RE = /^session(?:\.v(\d+))?\.jsonl(\.zstd)?$/;
 export const CURRENT_FORMAT_VERSION = 4;
 
-/** Resolve the DSH home the same way dsh-home-paths does, with a reqdump override first. */
+/** Resolve the DSH home the same way dsh-home-paths does, with a agent_reqdump override first. */
 export function resolveDshHome(env = process.env) {
-  for (const value of [env.REQDUMP_DSH_HOME, env.DSH_HOME]) {
+  for (const value of [env.AGENT_REQDUMP_DSH_HOME, env.DSH_HOME]) {
     if (value && value.trim()) return value.trim();
   }
   return join(homedir(), '.dsh');

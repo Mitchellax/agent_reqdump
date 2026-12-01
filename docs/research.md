@@ -23,7 +23,7 @@
    append/replace 折叠成模型看到的消息序列。缺的只是 wire 级序列化，而序列化逻辑就在
    adapter 源码里，可以移植。
 
-→ 决定：自建仓库 `reqdump`，以 DSH 为第一个 extractor，核心抽象做成 harness 无关。
+→ 决定：自建仓库 `agent_reqdump`，以 DSH 为第一个 extractor，核心抽象做成 harness 无关。
 
 ## 2. GitHub 检索结果
 

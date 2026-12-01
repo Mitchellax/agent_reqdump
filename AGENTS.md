@@ -5,7 +5,7 @@
   intentionally scoped to what DSH writes and are tested against the real layout.
 - **Never touch credentials or copy session material into the repo.** Tests use the
   synthetic logs in `test/fixtures.mjs`. The opt-in real-corpus test
-  (`REQDUMP_TEST_REAL=1`) asserts structure only and writes nothing.
+  (`AGENT_REQDUMP_TEST_REAL=1`) asserts structure only and writes nothing.
 - **Keep the three fidelity tiers distinct.** `logical` records come from the log and are
   exact; `wire` bodies come from ported adapter code and must list every deviation in
   `fidelity.notes`; `captured` is verbatim. Do not "improve" a wire body beyond what the
@@ -19,4 +19,4 @@
   the projection is wrong.
 - **Style.** Concise, no defensive scaffolding, English comments, `node --test`.
   Verify every change with `node --test` and, when touching `src/dsh/`, with
-  `REQDUMP_TEST_REAL=1 node --test test/real.test.mjs`.
+  `AGENT_REQDUMP_TEST_REAL=1 node --test test/real.test.mjs`.

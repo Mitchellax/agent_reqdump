@@ -1,4 +1,4 @@
-// reqdump public API.
+// agent_reqdump public API.
 
 export { zstdDecompressAll, iterZstdFrames, isZstd } from './zstd-frames.mjs';
 export { readZip } from './zip.mjs';

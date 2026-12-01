@@ -29,7 +29,7 @@ the Messages port) and set `HEADERS['authorization']` to any placeholder the ser
 Keep `stream: true` if the anomaly is streaming-related; otherwise `--no-stream`.
 
 **How do I extract a session from another machine?**
-In DSH run `/export`, copy the ZIP, then `reqdump extract --zip dsh-session-<id>.zip`.
+In DSH run `/export`, copy the ZIP, then `agent_reqdump extract --zip dsh-session-<id>.zip`.
 
 **Does this read credentials?**
 No. `apiKeyEnv` names become `$PLACEHOLDER`s; `.credentials.yaml` is never opened.

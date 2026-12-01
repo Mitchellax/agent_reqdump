@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// reqdump CLI: locate a DSH session, rebuild its last model requests, and
+// agent_reqdump CLI: locate a DSH session, rebuild its last model requests, and
 // write replay artifacts (record, wire body, curl/PowerShell/python snippets).
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,9 +12,9 @@ import { readProfile } from './dsh/profile.mjs';
 import { buildWire } from './wire/index.mjs';
 import { snippets } from './wire/replay.mjs';
 
-const HELP = `reqdump — rebuild the model requests behind a DSH session
+const HELP = `agent_reqdump — rebuild the model requests behind a DSH session
 
-Usage: reqdump <command> [options]
+Usage: agent_reqdump <command> [options]
 
 Commands
   sessions        List session logs under the DSH home (newest first)
@@ -34,7 +34,7 @@ Options (extract)
   --wire <mode>         auto | anthropic-messages | openai-chat | none (default auto)
   --base-url <url>      Override the route endpoint
   --no-stream          Set stream:false in the wire body
-  --out <dir>           Output directory (default ./reqdump-out)
+  --out <dir>           Output directory (default ./agent_reqdump-out)
   --format <f>          files | json | jsonl | summary (default files)
   --profile <name>      DSH profile to read routes from (default $DSH_PROFILE)
 `;
@@ -59,7 +59,7 @@ function parse(argv) {
 }
 
 const die = (message) => {
-  process.stderr.write(`reqdump: ${message}\n`);
+  process.stderr.write(`agent_reqdump: ${message}\n`);
   process.exit(1);
 };
 
@@ -82,11 +82,11 @@ function sessions(values, json) {
 function loadTarget(values) {
   if (values.zip) {
     const { logs, missing } = loadLogZip(values.zip);
-    if (missing) process.stderr.write(`reqdump: ${missing}`);
+    if (missing) process.stderr.write(`agent_reqdump: ${missing}`);
     return { log: logs[0], extra: logs.slice(1) };
   }
   if (values.path) return { log: loadLogFile(values.path), extra: [] };
-  const home = resolveDshHome({ ...process.env, ...(values.home ? { REQDUMP_DSH_HOME: values.home } : {}) });
+  const home = resolveDshHome({ ...process.env, ...(values.home ? { AGENT_REQDUMP_DSH_HOME: values.home } : {}) });
   const id = values.session ?? process.env.DSH_SESSION_ID ?? null;
   const found = findSessionFile(join(home, 'sessions'), { id, cwd: values.cwd });
   if (!found) die(`no session log found under ${join(home, 'sessions')}${id ? ` for id "${id}"` : ''}`);
@@ -122,7 +122,7 @@ function main() {
     process.stdout.write(HELP);
     return;
   }
-  const home = resolveDshHome({ ...process.env, ...(values.home ? { REQDUMP_DSH_HOME: values.home } : {}) });
+  const home = resolveDshHome({ ...process.env, ...(values.home ? { AGENT_REQDUMP_DSH_HOME: values.home } : {}) });
   if (command === 'sessions') {
     sessions(listSessionFiles(join(home, 'sessions')), values.json);
     return;
@@ -171,7 +171,7 @@ function main() {
   } else if (format === 'summary') {
     table(selected);
   } else {
-    const out = resolve(values.out ?? 'reqdump-out', (log.header?.id ?? basename(found?.dir ?? values.path ?? values.zip ?? 'session')).replace(/^session-/, '').slice(0, 12));
+    const out = resolve(values.out ?? 'agent_reqdump-out', (log.header?.id ?? basename(found?.dir ?? values.path ?? values.zip ?? 'session')).replace(/^session-/, '').slice(0, 12));
     mkdirSync(out, { recursive: true });
     const index = [];
     for (const record of selected) {
@@ -194,7 +194,7 @@ function main() {
     table(selected);
     process.stdout.write(`\nWARNING: these files contain the full prompts and tool output of the session. Do not commit them.\n`);
   }
-  for (const warning of [...(log.warnings ?? []), ...warnings, ...(profile?.warnings ?? [])]) process.stderr.write(`reqdump: ${warning}\n`);
+  for (const warning of [...(log.warnings ?? []), ...warnings, ...(profile?.warnings ?? [])]) process.stderr.write(`agent_reqdump: ${warning}\n`);
 }
 
 function summarize(record) {

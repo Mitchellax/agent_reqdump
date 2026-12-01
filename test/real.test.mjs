@@ -1,5 +1,5 @@
 // Opt-in regression against the real ~/.dsh/sessions corpus on this machine.
-// Run with REQDUMP_TEST_REAL=1. Nothing is written; only structural invariants are checked.
+// Run with AGENT_REQDUMP_TEST_REAL=1. Nothing is written; only structural invariants are checked.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -7,9 +7,9 @@ import { extractRequests } from '../src/dsh/extract.mjs';
 import { listSessionFiles, resolveDshHome } from '../src/dsh/locate.mjs';
 import { loadLogFile } from '../src/dsh/log.mjs';
 
-const enabled = process.env.REQDUMP_TEST_REAL === '1';
+const enabled = process.env.AGENT_REQDUMP_TEST_REAL === '1';
 
-test('real corpus: every log loads and projects without surface warnings', { skip: !enabled && 'set REQDUMP_TEST_REAL=1', timeout: 120000 }, () => {
+test('real corpus: every log loads and projects without surface warnings', { skip: !enabled && 'set AGENT_REQDUMP_TEST_REAL=1', timeout: 120000 }, () => {
   const sessions = listSessionFiles(`${resolveDshHome()}/sessions`);
   assert.ok(sessions.length > 0, 'no sessions under the DSH home');
   let loaded = 0;

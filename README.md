@@ -1,10 +1,10 @@
-# reqdump
+# agent_reqdump
 
 Rebuild the model requests behind an agent-harness session — starting with
 [DeepSeek Harness (DSH)](https://github.com/DeepSeek-Harness) — and emit replayable
 wire bodies for model-service debugging.
 
-当 DSH 里模型表现异常（精度异常、工具参数错、拒答、效果变差）时，`reqdump` 把那一轮
+当 DSH 里模型表现异常（精度异常、工具参数错、拒答、效果变差）时，`agent_reqdump` 把那一轮
 **真实发给模型的请求**从本地 session 日志里重建出来：provider 无关的逻辑请求（system
 prompt、消息、tool schema、采样参数）+ 可直接回放的 wire body（Anthropic Messages /
 OpenAI Chat Completions）+ curl / PowerShell / python 片段，用来对比可疑服务与参考服务，
@@ -15,34 +15,34 @@ OpenAI Chat Completions）+ curl / PowerShell / python 片段，用来对比可�
 DSH 的 session 日志有一条不变量：**Model-visible ⟺ logged**。`request/header` 保存
 call config、adapter 默认值和完整 tool schema；消息以 append/replace 的 surface 事件
 记录；一个 agent step 就是一次模型调用，其输入就是 dispatch 时刻的 surface 状态。
-缺的只是 adapter 的 wire 序列化——`reqdump` 直接移植了它。
+缺的只是 adapter 的 wire 序列化——`agent_reqdump` 直接移植了它。
 
 ## 安装
 
 要求 Node ≥ 22.15（原生 zstd），零依赖。
 
 ```sh
-git clone git@github.com:Delva0/reqdump.git
-cd reqdump && node --test            # 单元测试；REQDUMP_TEST_REAL=1 时额外跑本机 ~/.dsh/sessions 回归
+git clone <your-repo-url> agent_reqdump
+cd agent_reqdump && node --test            # 单元测试；AGENT_REQDUMP_TEST_REAL=1 时额外跑本机 ~/.dsh/sessions 回归
 ```
 
 作为 DSH / Claude Code / Codex skill 安装（目录联接，skill 目录只是 shim）：
 
 ```powershell
-New-Item -ItemType Junction -Path "$env:USERPROFILE\.agents\skills\reqdump" -Target "D:\path\to\reqdump\skills\reqdump"
-# 或项目级：D:\dsh\.dsh\skills\reqdump
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.agents\skills\agent_reqdump" -Target "D:\path\to\agent_reqdump\skills\agent_reqdump"
+# 或项目级：D:\dsh\.dsh\skills\agent_reqdump
 ```
 
 ## 使用
 
 ```sh
 node src/cli.mjs sessions                                   # 列出 session（最新在前）
-node src/cli.mjs extract --last 3                           # 当前/最新 session 的最后 3 轮 → ./reqdump-out/
+node src/cli.mjs extract --last 3                           # 当前/最新 session 的最后 3 轮 → ./agent_reqdump-out/
 node src/cli.mjs extract --steps 2 --no-stream --out D:\tmp # 最后 2 次模型调用，stream:false
 node src/cli.mjs extract --turn 7 --step 3                  # 精确定位一个 step
 node src/cli.mjs extract --session 89fd1135 --kind all --format summary
 node src/cli.mjs extract --zip dsh-session-xxxx.zip         # GUI /export 下载的 ZIP
-node src/cli.mjs show reqdump-out/<id>/turn-7.step-3.json --as body
+node src/cli.mjs show agent_reqdump-out/<id>/turn-7.step-3.json --as body
 ```
 
 输出（每个 step）：
@@ -75,8 +75,8 @@ Claude Code、OTel 的可行性评估与路线图）。
 
 - [docs/research.md](docs/research.md) — GitHub 社区调研与 DSH 能力分析
 - [docs/architecture.md](docs/architecture.md) — 三层保真度模型、CIR schema、接入契约
-- [skills/reqdump/SKILL.md](skills/reqdump/SKILL.md) — skill 使用说明
-- [skills/reqdump/references/dsh-session-log.md](skills/reqdump/references/dsh-session-log.md) — DSH 日志格式笔记
+- [skills/agent_reqdump/SKILL.md](skills/agent_reqdump/SKILL.md) — skill 使用说明
+- [skills/agent_reqdump/references/dsh-session-log.md](skills/agent_reqdump/references/dsh-session-log.md) — DSH 日志格式笔记
 
 ## License
 

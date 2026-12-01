@@ -1,5 +1,5 @@
 // DeepSeek Messages wire serializer: a faithful port of
-// @deepseek-ai/dsh-llm-deepseek src/serialize.ts (0.2.2-rc.3) over a reqdump
+// @deepseek-ai/dsh-llm-deepseek src/serialize.ts (0.2.2-rc.3) over a agent_reqdump
 // logical request. Images and files become placeholders because their wire
 // form is resolved at request time; everything else follows the adapter.
 
