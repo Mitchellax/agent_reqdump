@@ -10,6 +10,7 @@ import { recordForStep, scanSession, selectRecords, stepSummary } from './dsh/ex
 import { listSessionFiles, resolveDshHome } from './dsh/locate.mjs';
 import { loadLogFile, loadLogZip } from './dsh/log.mjs';
 import { readProfile } from './dsh/profile.mjs';
+import { searchLog, verdict } from './dsh/search.mjs';
 import { attachmentResolver, candidatesIn, defaultStore, detectKind, findImported, importSession, listImports } from './store.mjs';
 import { buildWire } from './wire/index.mjs';
 import { snippets } from './wire/replay.mjs';
@@ -22,6 +23,9 @@ Commands
   sessions        List session logs: on-disk DSH sessions and imported ones (newest first)
   import <path>   Import a downloaded session (/export ZIP, session*.jsonl[.zstd], or a directory of them)
   extract [path]  Rebuild requests and write replay files; <path> is a ZIP / log / directory (newest file)
+  search <text>   Where does this text appear in a session? Coordinates only, never content —
+                  the input-vs-model-output verdict separates local-context injection from a
+                  model-service bleed
   show <file>     Print a saved record: --as body|curl|pwsh|python|summary
 
 Options (extract)
@@ -45,6 +49,11 @@ Options (extract)
   --stdout             Print full records / bodies to stdout (their content enters the calling conversation)
   --profile <name>      DSH profile to read routes from (default $DSH_PROFILE)
 
+Options (search)
+  --session <id>        Session to search (same resolution as extract; the text is not printed)
+  --turn <T>            Restrict to turn-tagged events of one turn
+  --case                Case-sensitive matching
+
 Options (import / sessions)
   --store <dir>         Import store (default $AGENT_REQDUMP_STORE, else ~/.agent_reqdump/imports)
   --recursive           import: also scan subdirectories
@@ -64,6 +73,7 @@ function parse(argv) {
         wire: { type: 'string' }, 'system-role': { type: 'string' }, 'base-url': { type: 'string' }, 'no-stream': { type: 'boolean' }, out: { type: 'string' }, format: { type: 'string' },
         profile: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' }, stdout: { type: 'boolean' },
         store: { type: 'string' }, source: { type: 'string' }, recursive: { type: 'boolean' }, force: { type: 'boolean' }, imports: { type: 'boolean' },
+        case: { type: 'boolean' },
       },
     });
   } catch (error) {
@@ -194,6 +204,25 @@ function loadTarget(values, positional) {
 
 // `show` never prints record or body content unless --stdout is given: a body in a tool
 // result would put another session's conversation into the calling session's context.
+function searchCmd(values, query) {
+  if (!query) die('search needs a text fragment (it is never printed)');
+  const { log } = loadTarget(values, undefined);
+  const { matches, inInput, inOutput, inAux } = searchLog(log, query, {
+    caseSensitive: values.case,
+    turn: values.turn !== undefined ? Number(values.turn) : undefined,
+  });
+  if (matches.length === 0) {
+    process.stdout.write(`no match anywhere in ${log.header?.id ?? 'this log'} (${log.events.length} events)\n`);
+    return;
+  }
+  process.stdout.write(`${'where'.padEnd(7)}  ${'seq'.padEnd(7)}  ${'type'.padEnd(30)}  ${'role'.padEnd(10)}  ${'source'.padEnd(20)}  ${'turn.step'.padEnd(9)}  hits\n`);
+  const row = (where, m) => process.stdout.write(`${where.padEnd(7)}  ${String(m.seq).padEnd(7)}  ${m.type.padEnd(30)}  ${(m.role ?? '-').padEnd(10)}  ${(m.sourceKind ?? (m.type === 'tool/call' ? 'model output' : '-')).padEnd(20)}  ${m.turn !== null ? `${m.turn}.${m.step ?? '-'}` : '-'}  ${m.hits}\n`);
+  for (const m of inInput) row('input', m);
+  for (const m of inOutput) row('model', m);
+  for (const m of inAux) row('aux', m);
+  process.stdout.write(`\n${verdict({ inInput, inOutput, inAux })}\n`);
+}
+
 function show(values, file) {
   if (!file) die('show needs a record file');
   const record = JSON.parse(readFileSync(file, 'utf8'));
@@ -309,6 +338,7 @@ function main() {
   }
   if (command === 'sessions') sessions(values);
   else if (command === 'import') importCmd(values, arg);
+  else if (command === 'search') searchCmd(values, arg);
   else if (command === 'show') show(values, arg);
   else if (command === 'extract') extract(values, arg);
   else die(`unknown command "${command}"\n\n${HELP}`);

@@ -39,6 +39,18 @@ Only from an imported `/export` ZIP: `import` the archive and the wire body embe
 retained image as base64 (OpenAI `image_url` data URL / Anthropic inline `image`), preceded
 by DSH's handle text. On-disk logs reference attachments by id without the bytes.
 
+**The model answered with another session's topic in a fresh session (no agent involved).**
+Attribute it before touching anything: `agent_reqdump search " fragment from the wrong answer " --session <fresh-session-id>`.
+- `input` match → the request itself carried it; the `source` column names the injector
+  (`user` = typed/pasted, `plugin`/`recall`/`runtime-context` = a context-injecting plugin on
+  that machine — check its `cordis.patch.yml` and installed plugins).
+- `input` clean but `model` match → the request never contained the text and the model produced
+  it anyway: a model-service cache/batching bleed (replayed large bodies against the same
+  gateway make this far more likely). Replay the clean request from that session's record
+  against the suspect service vs a reference service to confirm.
+- No match at all → the fragment lives in neither this log's inputs nor outputs; check the
+  session that actually produced the wrong answer (the model column in `--format summary`).
+
 **The model started answering about another session's topic after I used this skill.**
 The extraction output entered that session's context: a `--format json|jsonl` / `--as body`
 run without the file-only defaults, or a `read`/`grep` over the output directory. Nothing

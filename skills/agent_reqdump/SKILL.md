@@ -46,7 +46,17 @@ node scripts/agent_reqdump.mjs extract --steps 2             # last 2 model call
 node scripts/agent_reqdump.mjs extract --turn 7 --step 3     # one exact step
 node scripts/agent_reqdump.mjs extract --session 89fd1135 --kind all --format summary
 node scripts/agent_reqdump.mjs extract "C:\Users\me\Downloads\dsh-session-xxxx.zip" --turn 81 --last-step   # a ZIP without importing it
+node scripts/agent_reqdump.mjs search "some phrase" --session <id>   # where does this text live? coordinates only
 ```
+
+**Search** is the attribution tool for cross-session contamination ("the model answered with
+another conversation's topic"): it scans a session log for a fragment and reports which events
+carry it — coordinates and `source.kind` only, never the text. Verdicts:
+`input` matches name the DSH subsystem that injected it (`user` = the typed prompt;
+`plugin`/`recall`/`runtime-context` = a context injector on that machine);
+**input clean + model-output match = the request never contained it — points at the model
+service (cache/batching bleed), not local context**. Search output is metadata-only and safe
+to bring into a conversation.
 
 **Downloaded sessions** (`/export` → `dsh-session-<id>.zip`): `import` keeps the archive
 byte-for-byte under `~/.agent_reqdump/imports/<id>/` with an index (root + subagent logs,
