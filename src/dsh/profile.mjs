@@ -75,13 +75,14 @@ const DEEPSEEK_ACCOUNT = '@deepseek-ai/dsh-llm-deepseek-account';
 const DEFAULT_MODEL = '@deepseek-ai/dsh-agent-default-model';
 const DEEPSEEK_OFFICIAL_BASE = 'https://api.deepseek.com/anthropic';
 
+// Only the endpoint override is kept: a DSH `.env` may hold API keys that this tool has no business reading.
 function readDotEnv(home) {
   const file = join(home, '.env');
   if (!existsSync(file)) return {};
   const out = {};
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const m = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)\s*$/.exec(line);
-    if (m) out[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    const m = /^\s*(?:export\s+)?DEEPSEEK_BASE_URL\s*=\s*(.*?)\s*$/.exec(line);
+    if (m) out.DEEPSEEK_BASE_URL = m[1].replace(/^["']|["']$/g, '');
   }
   return out;
 }

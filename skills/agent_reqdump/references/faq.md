@@ -39,5 +39,12 @@ Only from an imported `/export` ZIP: `import` the archive and the wire body embe
 retained image as base64 (OpenAI `image_url` data URL / Anthropic inline `image`), preceded
 by DSH's handle text. On-disk logs reference attachments by id without the bytes.
 
+**The model started answering about another session's topic after I used this skill.**
+The extraction output entered that session's context: a `--format json|jsonl` / `--as body`
+run without the file-only defaults, or a `read`/`grep` over the output directory. Nothing
+under `~/.dsh` is touched, so DSH's own sessions are unaffected — start a new session (or
+compact) to drop the contaminated context, keep to `--format summary`, and leave the
+output under `~/.agent_reqdump/out`.
+
 **Does this read credentials?**
 No. `apiKeyEnv` names become `$PLACEHOLDER`s; `.credentials.yaml` is never opened.

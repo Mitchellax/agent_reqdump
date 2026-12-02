@@ -84,11 +84,47 @@ test('cli extract writes record, body, and replay snippets', () => {
     assert.equal(summary.status, 0, summary.stderr);
     assert.match(summary.stdout, /2\.1\s+p\/m2/);
 
-    const jsonl = run(['extract', '--home', home, '--session', 'abc', '--format', 'jsonl', '--kind', 'all'], env);
+    const jsonl = run(['extract', '--home', home, '--session', 'abc', '--format', 'jsonl', '--stdout', '--kind', 'all'], env);
     assert.equal(jsonl.stdout.trim().split('\n').length, 4);
+    assert.match(jsonl.stderr, /content will enter this conversation/);
 
-    const base = run(['extract', '--home', home, '--session', 'abc', '--steps', '1', '--format', 'json', '--base-url', 'https://gw.example/v1'], env);
+    // json/jsonl never print content without --stdout: they write a file and return its path
+    const out2 = mkdtempSync(join(tmpdir(), 'agent-reqdump-out2-'));
+    try {
+      const toFile = run(['extract', '--home', home, '--session', 'abc', '--format', 'json', '--out', out2], env);
+      assert.equal(toFile.status, 0, toFile.stderr);
+      assert.match(toFile.stdout, /wrote 3 record\(s\) to .*records\.json/);
+      assert.equal(toFile.stdout.includes('"messages"'), false);
+      const written = JSON.parse(readFileSync(join(out2, 'abc', 'records.json'), 'utf8'));
+      assert.equal(written.length, 3);
+    } finally {
+      rmSync(out2, { recursive: true, force: true });
+    }
+
+    const base = run(['extract', '--home', home, '--session', 'abc', '--steps', '1', '--format', 'json', '--stdout', '--base-url', 'https://gw.example/v1'], env);
     assert.equal(JSON.parse(base.stdout)[0].wire.url, 'https://gw.example/v1/chat/completions');
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('show never prints a body without --stdout', () => {
+  const home = makeHome();
+  const out = mkdtempSync(join(tmpdir(), 'agent-reqdump-out-'));
+  const env = { DSH_SESSION_ID: '', DSH_HOME: home, DSH_PROFILE: 'nope' };
+  try {
+    assert.equal(run(['extract', '--home', home, '--session', 'abc', '--steps', '1', '--out', out], env).status, 0);
+    const recordFile = join(out, 'abc', 'turn-2.step-1.json');
+    const path = run(['show', recordFile, '--as', 'body'], env);
+    assert.equal(path.status, 0, path.stderr);
+    assert.equal(path.stdout.trim(), join(out, 'abc', 'turn-2.step-1.body.json'));
+    assert.equal(path.stdout.includes('"messages"'), false);
+    const printed = run(['show', recordFile, '--as', 'body', '--stdout'], env);
+    assert.ok(JSON.parse(printed.stdout).messages.length > 0);
+    assert.match(printed.stderr, /will enter this conversation/);
+    const summary = run(['show', recordFile], env);
+    assert.equal(summary.stdout.includes('"content"'), false, 'summary carries metadata only');
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(out, { recursive: true, force: true });

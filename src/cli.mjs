@@ -2,8 +2,9 @@
 // agent_reqdump CLI: import or locate a DSH session, rebuild its model requests,
 // and write replay artifacts (record, wire body, curl/PowerShell/python snippets).
 
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { recordForStep, scanSession, selectRecords, stepSummary } from './dsh/extract.mjs';
 import { listSessionFiles, resolveDshHome } from './dsh/locate.mjs';
@@ -39,8 +40,9 @@ Options (extract)
   --system-role <role>  Force the prompt role for openai-chat: system | developer
   --base-url <url>      Override the route endpoint
   --no-stream          Set stream:false in the wire body
-  --out <dir>           Output directory (default ./agent_reqdump-out)
-  --format <f>          files | json | jsonl | summary (default files)
+  --out <dir>           Output directory (default $AGENT_REQDUMP_OUT, else ~/.agent_reqdump/out — never a workspace)
+  --format <f>          files | json | jsonl | summary (default files); json/jsonl write a file unless --stdout
+  --stdout             Print full records / bodies to stdout (their content enters the calling conversation)
   --profile <name>      DSH profile to read routes from (default $DSH_PROFILE)
 
 Options (import / sessions)
@@ -60,7 +62,7 @@ function parse(argv) {
         session: { type: 'string' }, path: { type: 'string' }, zip: { type: 'string' }, home: { type: 'string' }, cwd: { type: 'string' },
         last: { type: 'string' }, steps: { type: 'string' }, turn: { type: 'string' }, step: { type: 'string' }, 'last-step': { type: 'boolean' }, kind: { type: 'string' },
         wire: { type: 'string' }, 'system-role': { type: 'string' }, 'base-url': { type: 'string' }, 'no-stream': { type: 'boolean' }, out: { type: 'string' }, format: { type: 'string' },
-        profile: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' },
+        profile: { type: 'string' }, as: { type: 'string' }, help: { type: 'boolean', short: 'h' }, json: { type: 'boolean' }, stdout: { type: 'boolean' },
         store: { type: 'string' }, source: { type: 'string' }, recursive: { type: 'boolean' }, force: { type: 'boolean' }, imports: { type: 'boolean' },
       },
     });
@@ -78,6 +80,10 @@ const die = (message) => {
 const fmtTime = (ms) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 19) : '-');
 const homeOf = (values) => resolveDshHome({ ...process.env, ...(values.home ? { AGENT_REQDUMP_DSH_HOME: values.home } : {}) });
 const storeOf = (values) => values.store ?? defaultStore();
+// Output never lands inside a workspace by default: dumps of one session must not be
+// discoverable by the file tools of another session sharing that cwd.
+const outRoot = (values) => values.out ?? process.env.AGENT_REQDUMP_OUT?.trim() ?? join(homedir(), '.agent_reqdump', 'out');
+const CONTENT_WARNING = 'WARNING: these files hold another session\'s prompts and tool output. Do not read them back into this conversation unless the user asks for their content, and do not commit them.';
 
 function usageText(usage) {
   if (!usage) return '-';
@@ -186,13 +192,24 @@ function loadTarget(values, positional) {
   return { log: loadLogFile(local[0].file), found: local[0], attachments: null };
 }
 
+// `show` never prints record or body content unless --stdout is given: a body in a tool
+// result would put another session's conversation into the calling session's context.
 function show(values, file) {
   if (!file) die('show needs a record file');
   const record = JSON.parse(readFileSync(file, 'utf8'));
   const as = values.as ?? 'summary';
-  if (as === 'body') process.stdout.write(`${JSON.stringify(record.wire?.body ?? record.captured?.body, null, 2)}\n`);
-  else if (as === 'summary') process.stdout.write(`${JSON.stringify(summarize(record), null, 2)}\n`);
-  else {
+  if (as === 'body') {
+    const bodyFile = join(dirname(file), `${basename(file).replace(/\.json$/, '')}.body.json`);
+    if (record.wire?.body && !existsSync(bodyFile)) writeFileSync(bodyFile, JSON.stringify(record.wire.body, null, 2));
+    if (values.stdout) {
+      process.stderr.write('agent_reqdump: printing full body to stdout; it will enter this conversation\n');
+      process.stdout.write(`${JSON.stringify(record.wire?.body ?? record.captured?.body, null, 2)}\n`);
+    } else {
+      process.stdout.write(`${record.wire?.body ? bodyFile : `record has no wire body; see ${file}`}\n`);
+    }
+  } else if (as === 'summary') {
+    process.stdout.write(`${JSON.stringify(summarize(record), null, 2)}\n`);
+  } else {
     if (!record.wire) die('record has no wire form');
     const s = snippets(record.wire, join(basename(file).replace(/\.json$/, ''), 'body.json'));
     process.stdout.write(as === 'curl' ? s.curl : as === 'pwsh' ? s.pwsh : as === 'python' ? s.python : die(`unknown --as ${as}`));
@@ -227,12 +244,19 @@ function extract(values, positional) {
       if (wire) record.wire = wire;
       else record.wireBlocked = reason ?? 'none';
     }
-    if (format === 'json') {
-      process.stdout.write(`${JSON.stringify(records, null, 2)}\n`);
-    } else if (format === 'jsonl') {
-      for (const record of records) process.stdout.write(`${JSON.stringify(record)}\n`);
+    if ((format === 'json' || format === 'jsonl') && values.stdout) {
+      process.stderr.write('agent_reqdump: printing full records to stdout; their content will enter this conversation\n');
+      if (format === 'json') process.stdout.write(`${JSON.stringify(records, null, 2)}\n`);
+      else for (const record of records) process.stdout.write(`${JSON.stringify(record)}\n`);
+    } else if (format === 'json' || format === 'jsonl') {
+      // Full records go to a file; only its path returns to the conversation.
+      const out = join(outRoot(values), sessionDir(log, values, found));
+      mkdirSync(out, { recursive: true });
+      const file = join(out, format === 'json' ? 'records.json' : 'records.jsonl');
+      writeFileSync(file, format === 'json' ? JSON.stringify(records, null, 2) : records.map((r) => JSON.stringify(r)).join('\n') + '\n');
+      process.stdout.write(`wrote ${records.length} record(s) to ${file}\n${CONTENT_WARNING}\n`);
     } else {
-      const out = resolve(values.out ?? 'agent_reqdump-out', (log.header?.id ?? basename(found?.dir ?? values.path ?? values.zip ?? 'session')).replace(/^session-/, '').slice(0, 12));
+      const out = join(outRoot(values), sessionDir(log, values, found));
       mkdirSync(out, { recursive: true });
       const index = [];
       for (const record of records) {
@@ -253,11 +277,13 @@ function extract(values, positional) {
       writeFileSync(join(out, 'index.json'), JSON.stringify({ session: { id: log.header?.id, cwd: log.header?.cwd, formatVersion: log.header?.version, source: log.source }, records: index, warnings }, null, 2));
       process.stdout.write(`wrote ${records.length} record(s) to ${out}\n`);
       table(records);
-      process.stdout.write(`\nWARNING: these files contain the full prompts and tool output of the session. Do not commit them.\n`);
+      process.stdout.write(`\n${CONTENT_WARNING}\n`);
     }
   }
   for (const warning of [...(log.warnings ?? []), ...warnings, ...(profile?.warnings ?? [])]) process.stderr.write(`agent_reqdump: ${warning}\n`);
 }
+
+const sessionDir = (log, values, found) => (log.header?.id ?? basename(found?.dir ?? values.path ?? values.zip ?? 'session')).replace(/^session-/, '').slice(0, 12);
 
 function summarize(record) {
   if (record.kind !== 'conversation') return record;
