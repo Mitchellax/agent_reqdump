@@ -58,5 +58,13 @@ under `~/.dsh` is touched, so DSH's own sessions are unaffected — start a new 
 compact) to drop the contaminated context, keep to `--format summary`, and leave the
 output under `~/.agent_reqdump/out`.
 
+**The source line prints a `~/.dsh/sessions/...` path although I imported the session.**
+`--session` resolves disk first, then the import store; a session id can legitimately exist
+in both (the live DSH log and an exported archive of it). The source line now prints both
+paths with their event counts; when the counts differ it flags `[revisions differ]`. Use
+`--source import` to analyze exactly the archive you imported, `--source disk` for the live
+log. One zstd file inside a disk session directory is normal: that is the single current
+format generation (older generations appear only after DSH migrates the log).
+
 **Does this read credentials?**
 No. `apiKeyEnv` names become `$PLACEHOLDER`s; `.credentials.yaml` is never opened.

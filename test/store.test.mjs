@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { recordForStep, scanSession } from '../src/dsh/extract.mjs';
+import { projectKey } from '../src/dsh/locate.mjs';
 import { attachmentResolver, candidatesIn, defaultStore, detectKind, findImported, importSession, listImports, readManifest } from '../src/store.mjs';
 import { toAnthropicMessages } from '../src/wire/anthropic-messages.mjs';
 import { toOpenAiChat } from '../src/wire/openai-chat.mjs';
@@ -166,6 +167,30 @@ test('wire serializers embed imported image bytes and otherwise fall back to DSH
   const image = messages.body.messages.flatMap((m) => m.content).find((b) => b.type === 'image');
   assert.deepEqual(image, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AQID' } });
   assert.equal(messages.fidelity.notes.filter((n) => n.includes('image')).length, 0);
+});
+
+test('a session id present on disk and in imports reports both revisions', () => {
+  const { dir } = makeDownloads();
+  const store = mkdtempSync(join(tmpdir(), 'agent-reqdump-store-'));
+  const home = mkdtempSync(join(tmpdir(), 'agent-reqdump-home-'));
+  try {
+    importSession(dir, { store });
+    // the same session id also lives on disk, as DSH would keep it
+    const diskDir = join(home, 'sessions', projectKey('D:\\proj'), 'session-root1');
+    mkdirSync(diskDir, { recursive: true });
+    writeFileSync(join(diskDir, 'session.v4.jsonl.zstd'), toZstdFrames({ ...sampleSessionV4(), header: { ...sampleSessionV4().header, id: 'session-root1' } }, 2));
+    const r = run(['extract', '--home', home, '--store', store, '--session', 'root1', '--steps', '1', '--format', 'summary']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /disk session session-root1 .* \(\d+ events\)/);
+    assert.match(r.stderr, /import store also holds this id .* --source import to use the archive/);
+    assert.equal(r.stderr.includes('revisions differ'), false, 'same fixture, same revision');
+    const forced = run(['extract', '--home', home, '--store', store, '--session', 'root1', '--source', 'import', '--steps', '1', '--format', 'summary']);
+    assert.match(forced.stderr, /imported session session-root1 .* \(\d+ events, \d+ dispatched steps\)/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(store, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('cli: import, list, then extract by id or by positional directory', () => {

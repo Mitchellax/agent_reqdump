@@ -194,12 +194,18 @@ function loadTarget(values, positional) {
   if (imported && (local.length === 0 || values.source === 'import')) {
     const logs = imported.archivePath === null ? [loadLogFile(imported.file)] : loadLogZip(imported.file).logs;
     const log = logs.find((l) => l.source.archivePath === imported.archivePath) ?? logs[0];
-    process.stderr.write(`agent_reqdump: imported session ${log.header.id} from ${imported.file}\n`);
+    process.stderr.write(`agent_reqdump: imported session ${log.header.id} from ${imported.file} (${log.events.length} events, ${imported.header.dispatched ?? '?'} dispatched steps)\n`);
     return { log, found: null, attachments: attachmentResolver(imported) };
   }
   if (!local.length) die(`no session log found under ${join(home, 'sessions')} or the import store${id ? ` for id "${id}"` : ''}`);
-  process.stderr.write(`agent_reqdump: disk session ${local[0].id} from ${local[0].file}\n`);
-  return { log: loadLogFile(local[0].file), found: local[0], attachments: null };
+  const log = loadLogFile(local[0].file);
+  let line = `agent_reqdump: disk session ${local[0].id} from ${local[0].file} (${log.events.length} events)`;
+  if (imported && imported.id === local[0].id) {
+    line += `; the import store also holds this id (${imported.file} — ${imported.header.events} events) — pass --source import to use the archive`;
+    if (imported.header.events !== log.events.length) line += ' [revisions differ: pick the source deliberately]';
+  }
+  process.stderr.write(`${line}\n`);
+  return { log, found: local[0], attachments: null };
 }
 
 // `show` never prints record or body content unless --stdout is given: a body in a tool
