@@ -64,7 +64,7 @@ node src/cli.mjs show ~/.agent_reqdump/out/<id>/turn-7.step-3.json --as body   #
 |---|---|
 | `turn-K.step-S.json` | 完整记录：route、config、tools、messages、response/usage、fidelity notes、`wire` |
 | `turn-K.step-S.body.json` | wire body（要 POST 的内容） |
-| `turn-K.step-S.curl.sh` / `.replay.ps1` / `.replay.py` | 回放片段，凭据为 `$ENV_NAME` 占位 |
+| `turn-K.step-S.curl.sh` / `.replay.ps1` / `.replay.py` | 回放片段，凭据为 `$ENV_NAME` 占位；`.replay.py` 是一键测试器——SSE 流自动拼回等价非流式响应（文本/reasoning/tool_calls/usage/finish），另存 `*.response.json` 与原始 `*.sse.txt`，并标注截断流、未映射 delta 字段、首 token 延迟等流式专属问题 |
 | `index.json` | 本次导出索引、来源路径、警告 |
 
 > ⚠️ 输出包含完整的 system prompt、用户数据与工具输出。不要提交、不要粘贴到聊天里。

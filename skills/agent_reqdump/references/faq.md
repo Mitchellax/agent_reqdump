@@ -39,6 +39,16 @@ Only from an imported `/export` ZIP: `import` the archive and the wire body embe
 retained image as base64 (OpenAI `image_url` data URL / Anthropic inline `image`), preceded
 by DSH's handle text. On-disk logs reference attachments by id without the bytes.
 
+**Streaming responses are hard to diff — how do I get a non-streaming result?**
+Run the generated tester: `python turn-K.step-S.replay.py` (terminal, not through the agent).
+It assembles the SSE stream back into the equivalent non-streaming response — text,
+`reasoning_content`, tool-call arguments stitched from deltas, usage, finish reason — and
+saves `*.response.json` + the raw `*.sse.txt`. Streaming-only findings are flagged in the
+summary line and inside `agent_reqdump`: no terminal marker or transport cut →
+`TRUNCATED-STREAM`; the endpoint ignoring `stream:true`; delta fields it does not map
+(`UNMAPPED-DELTA-FIELDS` — check the raw SSE file). To compare against the non-streaming
+path of the same service, regenerate the body with `--no-stream` and replay that too.
+
 **The model answered with another session's topic in a fresh session (no agent involved).**
 Attribute it before touching anything: `agent_reqdump search " fragment from the wrong answer " --session <fresh-session-id>`.
 - `input` match → the request itself carried it; the `source` column names the injector
